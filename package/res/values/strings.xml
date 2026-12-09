@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ChatGPT 流光背景</string>
-    <string name="module_description">为 ChatGPT Android 添加流光彩色背景与可调磨砂材质，支持上下边缘磨砂和键盘遮罩优化。适配 ChatGPT 1.2026.321（2632100）、1.2026.314（2631421、2631424、2631428、2631431、2631432）和 1.2026.307（2630709、2630717、2630718），需要支持 libxposed API 102 的 LSPosed。</string>
+    <string name="app_name">ChatGPT 流光 · 液态玻璃</string>
+    <string name="module_description">为 ChatGPT Android 的流光背景增加可切换的液态玻璃。支持 ChatGPT 1.2026.328（2632815）和 libxposed API 102。</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#8F6BEF</item>

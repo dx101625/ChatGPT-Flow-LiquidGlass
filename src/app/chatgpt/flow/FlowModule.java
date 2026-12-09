@@ -2,6 +2,7 @@ package app.chatgpt.flow;
 
 import android.app.Activity;
 import android.app.Application;
+import android.animation.ValueAnimator;
 import android.os.Bundle;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -11,7 +12,9 @@ import android.graphics.Canvas;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Choreographer;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.ViewTreeObserver;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
@@ -32,16 +35,30 @@ public final class FlowModule extends XposedModule {
     private final java.util.Set<String> errorsLogged = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Node> nodes = new ArrayList<>();
+    static final String HIGH_REFRESH_KEY = "high_refresh_rate";
+    static final String PERFORMANCE_MODE_KEY = "performance_mode";
     private final RenderSession renderSession=new RenderSession();
+    private final GlassPress glassPress = new GlassPress();
+    private final TabBarDragState tabBarDrag = new TabBarDragState();
+    private final GravityTilt gravityTilt = new GravityTilt();
     private long animationTime=SystemClock.uptimeMillis();
+    private long lastFlowFrameMs;
+    private long scrollWatchUntil;
+    private int installedChatBuild;
     private boolean scheduled, observerRegistered, lifecycleRegistered, versionOk = true;
     private volatile boolean enabled = true;
-    private volatile boolean glassEnabled = true;
+    private volatile boolean frostedEnabled = true;
+    private volatile boolean liquidGlassEnabled = true;
     private volatile boolean footerFrosted = true;
+    private volatile boolean performanceMode = true;
+    private volatile boolean highRefreshRate = false;
+    private volatile boolean sensorTiltEnabled = false;
     private volatile int glassBlur=22,glassTint=38;
+    private volatile ComposerOptics composerOptics = ComposerOptics.DEFAULT;
     private GlassHooks glass;
     private volatile boolean imeCompat;
     private boolean imeVisible, imeUpdateScheduled;
+    private int lastImeBottom = -1;
     private int latestChatBase = 0xff212121;
     private final ImeWindowCompat imeWindow = new ImeWindowCompat();
     private WeakReference<View> observedDecor = new WeakReference<>(null);
@@ -132,10 +149,84 @@ public final class FlowModule extends XposedModule {
                 return chain.proceed();
             });
             installLifecycleRecovery(loader);
-            log(4, TAG, "ChatGPT Flow 1.0.28 initialized for ChatGPT build " + symbols.build + " (API 102).");
+            gravityTilt.setCallback(() -> {
+                if (renderSession.isResumed() && liquidGlassConfigured()) schedule();
+            });
+            installGlassTouch();
+            log(4, TAG, "ChatGPT Flow Liquid Glass initialized for ChatGPT build " + symbols.build + " (API 102).");
         } catch (Throwable error) {
             log(6, TAG, "Unsupported ChatGPT build or missing Compose adapter", error);
         }
+    }
+
+    private void installGlassTouch() {
+        try {
+            hook(Activity.class.getMethod("dispatchTouchEvent", MotionEvent.class)).intercept(chain -> {
+                if (chain.getThisObject() == activity.get() && liquidGlassConfigured()) {
+                    long now = SystemClock.uptimeMillis();
+                    MotionEvent event = (MotionEvent) chain.getArg(0);
+                    if (ValueAnimator.areAnimatorsEnabled()) {
+                        glassPress.observe(event, now);
+                    }
+                    int tabDragResult = tabBarDrag.observeTouch(event, glassDensity(), now);
+                    if (tabDragResult == 1) {
+                        MotionEvent cancel = MotionEvent.obtain(event);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        try {
+                            chain.proceed(new Object[]{cancel});
+                        } finally {
+                            cancel.recycle();
+                        }
+                        schedule();
+                        return Boolean.TRUE;
+                    }
+                    if (tabDragResult == 2) {
+                        schedule();
+                        return Boolean.TRUE;
+                    }
+                    if (tabDragResult == 3) {
+                        final Activity targetActivity = (Activity) chain.getThisObject();
+                        final float tapRawX = tabBarDrag.pendingTapX();
+                        final float tapRawY = tabBarDrag.pendingTapY();
+                        schedule();
+                        handler.post(() -> synthesizeTabTap(targetActivity, tapRawX, tapRawY));
+                        return Boolean.TRUE;
+                    }
+                    int action = event.getActionMasked();
+                    if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
+                        scrollWatchUntil = Math.max(scrollWatchUntil, now + 240);
+                    }
+                    schedule();
+                }
+                return chain.proceed();
+            });
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            logOnce("Liquid glass touch observation unavailable", error);
+        }
+    }
+
+    private void synthesizeTabTap(Activity target, float rawX, float rawY) {
+        if (target == null || target.isFinishing() || target.isDestroyed()) return;
+        View decor = target.getWindow() == null ? null : target.getWindow().getDecorView();
+        if (decor == null) return;
+        int[] loc = {0, 0};
+        decor.getLocationOnScreen(loc);
+        float wx = rawX - loc[0];
+        float wy = rawY - loc[1];
+        long t = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, wx, wy, 0);
+        MotionEvent up = MotionEvent.obtain(t, t + 16L, MotionEvent.ACTION_UP, wx, wy, 0);
+        tabBarDrag.setSynthesizing(true);
+        try {
+            target.dispatchTouchEvent(down);
+            target.dispatchTouchEvent(up);
+        } catch (Throwable ignored) {
+        } finally {
+            tabBarDrag.setSynthesizing(false);
+            down.recycle();
+            up.recycle();
+        }
+        schedule();
     }
 
     private void installLifecycleRecovery(ClassLoader loader) {
@@ -180,7 +271,18 @@ public final class FlowModule extends XposedModule {
     }
 
     private void pauseRendering(){
-        renderSession.pause();scheduled=false;handler.removeCallbacks(tick);imeWindow.restore();
+        glassPress.reset();
+        tabBarDrag.reset();
+        gravityTilt.stop();
+        scrollWatchUntil = 0;
+        renderSession.pause();
+        if (scheduled) {
+            scheduled = false;
+            try { Choreographer.getInstance().removeFrameCallback(vsync); }
+            catch (RuntimeException ignored) {}
+        }
+        imeWindow.restore();
+        if(glass!=null)glass.clearComposerBackdrop();
     }
 
     private void destroyRendering(Activity a){
@@ -283,12 +385,23 @@ public final class FlowModule extends XposedModule {
                 View view = observedDecor.get();
                 if (view == null) return;
                 boolean visible = ImeWindowCompat.isImeVisible(view);
-                if (imeVisible != visible) { imeVisible = visible; redraw(); }
+                int bottom = ImeWindowCompat.imeBottom(view);
+                if (imeVisible != visible || lastImeBottom != bottom) {
+                    imeVisible = visible;
+                    lastImeBottom = bottom;
+                    redraw();
+                    if (glass != null) glass.changed();
+                    if (liquidGlassConfigured()) {
+                        scrollWatchUntil = Math.max(scrollWatchUntil, SystemClock.uptimeMillis() + 260);
+                        schedule();
+                    }
+                }
                 requestImeUpdate();
             };
             decor.getViewTreeObserver().addOnGlobalLayoutListener(imeListener);
         }
         imeVisible = ImeWindowCompat.isImeVisible(decor);
+        lastImeBottom = ImeWindowCompat.imeBottom(decor);
         requestImeUpdate();
     }
 
@@ -316,20 +429,22 @@ public final class FlowModule extends XposedModule {
         if (!versionOk || !Boolean.TRUE.equals(fold.invoke(chain.getArg(0), Boolean.FALSE, foldCallback))) return null;
         int defaults = (Integer) chain.getArg(12);
         long color = (Long) chain.getArg(5);
-        // This exact chat call supplies an sRGB color explicitly.
-        if ((defaults & 32) != 0 || (color & 63L) != 0) return null;
+        boolean useDefaultColor = (defaults & 32) != 0;
+        // Accept explicit sRGB containerColor or default theme containerColor (used by Codex BaseScaffold).
+        if (!useDefaultColor && (color & 63L) != 0) return null;
         Object original = chain.getArg(0);
         DrawCallback callback = callbacks.get(original);
         if (callback == null) {
             callback = new DrawCallback(original.getClass().getClassLoader());
             callbacks.put(original, callback);
         }
-        callback.background = (int) (color >>> 32);
-        if ((callback.background >>> 24) == 255) callback.base = callback.background;
+        callback.background = useDefaultColor ? 0 : (int) (color >>> 32);
+        if (!useDefaultColor && (callback.background >>> 24) == 255) callback.base = callback.background;
         else {
             Object theme = themeColors.invoke(null, chain.getArg(10));
             long packed = themeBackground.getLong(themeGroup.get(theme));
             callback.base = (int) (packed >>> 32);
+            if (useDefaultColor) callback.background = callback.base;
         }
         Object[] args = chain.getArgs().toArray();
         args[0] = appendDrawBehind(original, callback.proxy);
@@ -357,7 +472,11 @@ public final class FlowModule extends XposedModule {
             if (f == null) return false;
             tagFields.put(element.getClass(), f);
         }
-        return CHAT_TAG.equals(f.get(element));
+        Object tag = f.get(element);
+        return CHAT_TAG.equals(tag)
+                || "CodexRemoteHomeScaffoldContent".equals(tag)
+                || "CodexRemoteOpenedThreadSurface".equals(tag)
+                || "CodexRemotePromptComposerContent".equals(tag);
     }
     private static Object objectMethod(Object proxy, Method method, Object[] args) {
         if (method.getName().equals("equals")) return proxy == args[0];
@@ -408,22 +527,59 @@ public final class FlowModule extends XposedModule {
         schedule();
     }
     private void schedule() {
-        if (renderSession.isResumed() && enabled && strength > 0 && versionOk && !scheduled && (!nodes.isEmpty() || (glassFrameActive() && glass!=null && glass.hasActiveSurfaces()))) {
-            scheduled = true; handler.postDelayed(tick, 33);
+        long now = SystemClock.uptimeMillis();
+        boolean interactive = liquidGlassConfigured()
+                && (glassPress.animating(now) || tabBarDrag.animating(now) || now < scrollWatchUntil || gravityTilt.animating(now));
+        boolean fullRate = highRefreshRate && (enabled && strength > 0 || liquidGlassConfigured())
+                || (interactive && !performanceMode);
+        boolean pacedInteractive = interactive && performanceMode && !highRefreshRate;
+        boolean slowFlow = enabled && strength > 0 && !performanceMode;
+        if (renderSession.isResumed() && versionOk && !scheduled
+                && (fullRate || pacedInteractive || slowFlow)
+                && (!nodes.isEmpty() || (glassFrameActive() && glass != null && glass.hasActiveSurfaces()))) {
+            scheduled = true;
+            try {
+                Choreographer.getInstance().postFrameCallback(vsync);
+            } catch (RuntimeException error) {
+                scheduled = false;
+            }
         }
     }
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
+    private final Choreographer.FrameCallback vsync = new Choreographer.FrameCallback() {
+        @Override public void doFrame(long frameTimeNanos) {
             scheduled = false;
             if (!renderSession.isResumed() || !versionOk) return;
-            animationTime=SystemClock.uptimeMillis();
-            redraw();
-            if(glass!=null && glassFrameActive())glass.frame(animationTime);
+            long now = SystemClock.uptimeMillis();
+            if (glass != null && liquidGlassConfigured() && glass.pollScrollMotion()) {
+                scrollWatchUntil = Math.max(scrollWatchUntil, now + 240);
+            }
+            boolean interactive = liquidGlassConfigured()
+                    && (glassPress.animating(now) || tabBarDrag.animating(now) || now < scrollWatchUntil || gravityTilt.animating(now));
+            boolean fullRate = highRefreshRate && (enabled && strength > 0 || liquidGlassConfigured())
+                    || (interactive && !performanceMode);
+            boolean pacedInteractive = interactive && performanceMode && !highRefreshRate;
+            boolean slowFlow = enabled && strength > 0 && !performanceMode;
+            long minIntervalMs = fullRate ? 0L : pacedInteractive ? 15L : 60L;
+            if (minIntervalMs > 0L && (pacedInteractive || slowFlow) && now - lastFlowFrameMs < minIntervalMs) {
+                schedule();
+                return;
+            }
+            if (!fullRate && !pacedInteractive && !slowFlow) {
+                return;
+            }
+            animationTime = now;
+            lastFlowFrameMs = now;
+            if (slowFlow || fullRate && enabled && strength > 0) {
+                redraw();
+            }
+            if (glass != null && glassFrameActive()) glass.frame(animationTime);
             if (imeWindow.isActive()) {
                 if (!imeCompatActive()) requestImeUpdate();
                 else imeWindow.redraw(latestChatBase, speed, strength);
             }
-            schedule();
+            if (fullRate || pacedInteractive || slowFlow) {
+                schedule();
+            }
         }
     };
     private void redraw() {
@@ -441,14 +597,17 @@ public final class FlowModule extends XposedModule {
         animationTime=SystemClock.uptimeMillis();
         try {
             int actual = a.getPackageManager().getPackageInfo("com.openai.chatgpt", 0).versionCode;
+            installedChatBuild = actual;
             versionOk = actual == symbols.build;
             if (!versionOk) log(5, TAG, "ChatGPT build " + actual + " does not match Compose mapping " + symbols.build);
             Context context = a.getApplicationContext();
             readSettings(context);
+            updateGravitySensor(context);
             if (!observerRegistered) {
                 context.getContentResolver().registerContentObserver(SettingsProvider.URI, false, new ContentObserver(handler) {
                     @Override public void onChange(boolean selfChange) {
                         readSettings(context);
+                        updateGravitySensor(context);
                         if (renderSession.isResumed()) {
                             redraw(); schedule(); requestImeUpdate();
                             if(glass!=null)glass.changed();
@@ -466,10 +625,21 @@ public final class FlowModule extends XposedModule {
         recoverForeground(true);
         redraw(); schedule();
     }
+    private void updateGravitySensor(Context context) {
+        gravityTilt.update(context, renderSession.isResumed() && sensorTiltEnabled && liquidGlassConfigured());
+    }
+
     private void readSettings(Context context) {
         Cursor cursor = null;
         try {
-            cursor = context.getContentResolver().query(SettingsProvider.URI, null, null, null, null);
+            android.net.Uri queryUri = SettingsProvider.URI;
+            if (installedChatBuild > 0 && symbols != null) {
+                queryUri = SettingsProvider.URI.buildUpon()
+                        .appendQueryParameter("hook_build", Integer.toString(installedChatBuild))
+                        .appendQueryParameter("matched_build", Integer.toString(symbols.build))
+                        .build();
+            }
+            cursor = context.getContentResolver().query(queryUri, null, null, null, null);
             if (cursor != null && cursor.moveToFirst()) {
                 enabled = cursor.getInt(0) != 0;
                 speed = Palette.clamp(cursor.getInt(1), 1, 100);
@@ -477,13 +647,35 @@ public final class FlowModule extends XposedModule {
                 int compat = cursor.getColumnIndex("ime_compat");
                 imeCompat = compat >= 0 && cursor.getInt(compat) != 0;
                 int g=cursor.getColumnIndex("glass_enabled");
-                glassEnabled=g<0 || cursor.getInt(g)!=0;
+                frostedEnabled=g<0 || cursor.getInt(g)!=0;
+                int liquid=cursor.getColumnIndex("liquid_glass");
+                liquidGlassEnabled=liquid<0 || cursor.getInt(liquid)!=0;
+                if (!liquidGlassEnabled) {
+                    glassPress.reset();
+                    tabBarDrag.reset();
+                    gravityTilt.stop();
+                }
                 int blur=cursor.getColumnIndex("glass_blur");
                 glassBlur=blur<0?22:Palette.clamp(cursor.getInt(blur),0,60);
                 int tint=cursor.getColumnIndex("glass_tint");
                 glassTint=tint<0?38:Palette.clamp(cursor.getInt(tint),0,100);
+                int transparency=cursor.getColumnIndex(ComposerOptics.TRANSPARENCY_KEY);
+                int refraction=cursor.getColumnIndex(ComposerOptics.REFRACTION_KEY);
+                int dispersion=cursor.getColumnIndex(ComposerOptics.DISPERSION_KEY);
+                int highlight=cursor.getColumnIndex(ComposerOptics.HIGHLIGHT_KEY);
+                composerOptics=new ComposerOptics(
+                        transparency<0?ComposerOptics.DEFAULT_TRANSPARENCY:cursor.getInt(transparency),
+                        refraction<0?ComposerOptics.DEFAULT_REFRACTION:cursor.getInt(refraction),
+                        dispersion<0?ComposerOptics.DEFAULT_DISPERSION:cursor.getInt(dispersion),
+                        highlight<0?ComposerOptics.DEFAULT_HIGHLIGHT:cursor.getInt(highlight));
                 int footer=cursor.getColumnIndex("footer_frosted");
                 footerFrosted=footer<0 || cursor.getInt(footer)!=0;
+                int highRefresh=cursor.getColumnIndex(HIGH_REFRESH_KEY);
+                highRefreshRate=highRefresh>=0 && cursor.getInt(highRefresh)!=0;
+                int perf=cursor.getColumnIndex(PERFORMANCE_MODE_KEY);
+                performanceMode=!highRefreshRate && (perf<0 || cursor.getInt(perf)!=0);
+                int sensor=cursor.getColumnIndex(GravityTilt.PREF_KEY);
+                sensorTiltEnabled=sensor>=0 && cursor.getInt(sensor)!=0;
             }
         } catch (Throwable error) { logOnce("Settings provider unavailable; using defaults", error); }
         finally { if (cursor != null) cursor.close(); }
@@ -498,10 +690,22 @@ public final class FlowModule extends XposedModule {
     }
     void glassDeopt(Method method) { deoptimize(method); }
     void glassError(String message,Throwable error) { logOnce(message,error); }
-    boolean glassConfigured() { return renderSession.visualsAllowed(enabled,glassEnabled,versionOk); }
+    boolean flowVisualsEnabled() { return enabled && versionOk; }
+    boolean frostedConfigured() { return renderSession.visualsAllowed(enabled,frostedEnabled,versionOk); }
+    boolean liquidGlassConfigured() {
+        return android.os.Build.VERSION.SDK_INT >= 33
+                && renderSession.featureAllowed(liquidGlassEnabled,versionOk);
+    }
+    boolean glassConfigured() { return frostedConfigured() || liquidGlassConfigured(); }
+    GlassPress glassPress() { return glassPress; }
+    TabBarDragState tabBarDrag() { return tabBarDrag; }
+    GravityTilt gravityTilt() { return gravityTilt; }
+    boolean performanceMode() { return performanceMode; }
     boolean footerFrostedConfigured(){return renderSession.visualsAllowed(enabled,footerFrosted,versionOk);}
     boolean glassFrameActive(){return glassConfigured() || footerFrostedConfigured();}
-    boolean glassCollecting() { return renderSession.visualsAllowed(enabled,true,versionOk); }
+    boolean glassCollecting() {
+        return renderSession.featureAllowed(enabled || frostedEnabled || liquidGlassEnabled || footerFrosted, versionOk);
+    }
     boolean glassBottomScrimActive(){return glassCollecting() && chatAttached();}
     boolean glassSceneActive() {
         Activity a=activity.get();
@@ -512,10 +716,15 @@ public final class FlowModule extends XposedModule {
         catch(Throwable ignored){return false;}
     }
     void glassWake(){schedule();}
+    android.view.Window glassWindow() {
+        Activity current = activity.get();
+        return current == null ? null : current.getWindow();
+    }
     int glassSpeed() { return speed; }
     int glassStrength() { return strength; }
     int glassBlur() { return glassBlur; }
     int glassTint() { return glassTint; }
+    ComposerOptics composerOptics() { return composerOptics; }
     int glassTheme(Object composer)throws Exception{
         Object theme=themeColors.invoke(null,composer);
         return (int)(themeBackground.getLong(themeGroup.get(theme))>>>32);

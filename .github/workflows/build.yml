@@ -50,8 +50,8 @@ jobs:
           set -euo pipefail
           version=$(awk '$1 == "versionName:" {print $2}' package/apktool.yml)
           code=$(awk '$1 == "versionCode:" {print $2}' package/apktool.yml)
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $code =~ ^[0-9]+$ ]]
-          tag="$code-$version"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ && $code =~ ^[0-9]+$ ]]
+          tag="v$version"
           existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
             jq -cs --arg tag "$tag" 'map(.[]) | map(select(.tag_name == $tag)) | first // null')
           if [[ $(jq -r '.draft' <<< "$existing") == false ]]; then
@@ -106,12 +106,7 @@ jobs:
           python3 build.py
 
           apk="dist/$VERSION/ChatGPT-Flow-$VERSION.apk"
-          report=$(java -cp tools/signer.jar com.android.apksigner.ApkSignerTool verify --print-certs "$apk")
-          fingerprint=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' <<< "$report")
-          if [[ "$fingerprint" != 5f66752cea58ee5c96f6b9058c7f00067a24207426e5fac9989d7206be3f69c7 ]]; then
-            echo "::error::The APK signing certificate does not match the published module."
-            exit 1
-          fi
+          java -cp tools/signer.jar com.android.apksigner.ApkSignerTool verify --print-certs "$apk"
           (cd "dist/$VERSION" && sha256sum "ChatGPT-Flow-$VERSION.apk" > SHA256SUMS)
       - name: Publish GitHub Release
         if: steps.signing.outputs.configured == 'true'

@@ -15,16 +15,18 @@ final class PreferenceMigration {
         if(prefs.getBoolean(DONE,false))return;
         for(String key:FLAGS)if(prefs.contains(key)){prefs.edit().putBoolean(DONE,true).apply();return;}
         for(String key:VALUES)if(prefs.contains(key)){prefs.edit().putBoolean(DONE,true).apply();return;}
-        SharedPreferences.Editor edit=prefs.edit();Cursor cursor=null;
-        try{
-            cursor=context.getContentResolver().query(Uri.parse("content://app.chatgpt.flow.settings/config"),null,null,null,null);
-            if(cursor!=null&&cursor.moveToFirst()){
+        SharedPreferences.Editor edit=prefs.edit();
+        for (String source : new String[]{"io.github.northwolf8192.chatgptflow", "app.chatgpt.flow"}) {
+            Uri uri = Uri.parse("content://" + source + ".settings/config");
+            try (Cursor cursor = context.getContentResolver().query(uri, null, null, null, null)) {
+                if (cursor == null || !cursor.moveToFirst()) continue;
                 for(String key:FLAGS){int column=cursor.getColumnIndex(key);if(column>=0&&!cursor.isNull(column))edit.putBoolean(key,cursor.getInt(column)==1);}
                 for(int i=0;i<VALUES.length;i++){int column=cursor.getColumnIndex(VALUES[i]);if(column>=0&&!cursor.isNull(column))edit.putInt(VALUES[i],Palette.clamp(cursor.getInt(column),MIN[i],MAX[i]));}
+                break;
+            } catch (RuntimeException ignored) {
+                // Continue to the next source or keep the defaults.
             }
-        }catch(RuntimeException ignored){
-            // An absent or unavailable old app leaves all original defaults intact.
-        }finally{if(cursor!=null)cursor.close();}
+        }
         edit.putBoolean(DONE,true).apply();
     }
     private PreferenceMigration(){}

@@ -4,10 +4,14 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.RenderNode;
 import android.graphics.Shader;
+import android.os.Build;
 import android.os.SystemClock;
+import android.util.Log;
 
 public final class FlowRenderer {
     private static final float[] FALLOFF = {0f, .48f, .78f, 1f};
@@ -23,6 +27,10 @@ public final class FlowRenderer {
     private LinearGradient background;
     private BackdropBlur blur;
     private boolean blurUnavailable;
+    private LiquidGlassRenderer liquid;
+    private boolean liquidUnavailable;
+    private RenderNode sceneCache;
+    private boolean sceneCacheDirty = true;
     private float width, height;
     private int base, strength = -1;
     private long phaseTime = Long.MIN_VALUE;
@@ -46,6 +54,27 @@ public final class FlowRenderer {
             return;
         }
         prepare(w, h, base, intensity, time, speed);
+        if (Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated()) {
+            int iw = Math.max(1, Math.round(w));
+            int ih = Math.max(1, Math.round(h));
+            if (sceneCache == null) {
+                sceneCache = new RenderNode("FlowGradientCache");
+                sceneCache.setClipToBounds(true);
+                sceneCacheDirty = true;
+            }
+            if (sceneCacheDirty || !sceneCache.hasDisplayList()) {
+                sceneCache.setPosition(0, 0, iw, ih);
+                Canvas rec = sceneCache.beginRecording(iw, ih);
+                try {
+                    drawScene(rec, 0, 0, w, h);
+                } finally {
+                    sceneCache.endRecording();
+                }
+                sceneCacheDirty = false;
+            }
+            canvas.drawRenderNode(sceneCache);
+            return;
+        }
         drawScene(canvas, 0, 0, w, h);
     }
 
@@ -68,6 +97,38 @@ public final class FlowRenderer {
             }
         }
         drawScene(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+
+    boolean drawLiquid(Canvas canvas, Object surfaceKey, RectF bounds, float w, float h, int base, int intensity,
+                       long time, int speed, LiquidGlassRenderer.OpticsParams params,
+                       LiquidGlassRenderer.BackdropRecorder recorder, Path outline) {
+        if (Build.VERSION.SDK_INT < 33 || liquidUnavailable) return false;
+        try {
+            if (intensity > 0) prepare(w, h, base, intensity, time, speed);
+            boolean firstDraw = liquid == null;
+            if (firstDraw) liquid = new LiquidGlassRenderer();
+            LiquidGlassRenderer.BackdropRecorder actualRecorder = recorder != null ? recorder
+                    : (rec, left, top, right, bottom) -> {
+                        drawAt(rec, w, h, base, base, intensity > 0, speed, intensity, time);
+                        return true;
+                    };
+            if (!liquid.draw(canvas, surfaceKey, bounds, w, h, params, actualRecorder, outline)) {
+                return false;
+            }
+            if (firstDraw) Log.i("FlowLiquidGlass", "Apple clear liquid glass lens rendered");
+            return true;
+        } catch (LinkageError | RuntimeException error) {
+            liquidUnavailable = true;
+            liquid = null;
+            Log.w("FlowLiquidGlass", "Liquid glass unavailable, using frosted material", error);
+            return false;
+        }
+    }
+
+    void resetLiquid() {
+        if (liquid != null) liquid.reset();
+        sceneCache = null;
+        sceneCacheDirty = true;
     }
 
     void drawScene(Canvas canvas, float left, float top, float right, float bottom) {
@@ -101,12 +162,14 @@ public final class FlowRenderer {
             int[] colors = Palette.meshGlows(base, intensity);
             for (int i = 0; i < glows.length; i++) glows[i].updateShader(extent, colors[i]);
             phaseTime = Long.MIN_VALUE;
+            sceneCacheDirty = true;
         }
         if (phaseTime == time && phaseSpeed == speed) return;
         long duration = Palette.durationMs(speed);
         for (Glow glow : glows) glow.move(w, h, time - start, duration, translation);
         phaseTime = time;
         phaseSpeed = speed;
+        sceneCacheDirty = true;
         if (blur != null) blur.invalidate();
     }
 

@@ -13,8 +13,9 @@ class RenderSessionTest {
   ok(session.current(second)&&!session.current(first),"Resume with fresh recovery generation");
   long focus=session.newRefresh();ok(session.current(focus)&&!session.current(second),"Focus recovery replaces earlier work");
   ok(!session.visualsAllowed(true,false,true)&&!session.visualsAllowed(false,true,true),"Honor switches");
+  ok(session.featureAllowed(true,true)&&!session.featureAllowed(false,true)&&!session.featureAllowed(true,false),"Independent liquid glass gate honors feature and whitelist");
   ok(!session.visualsAllowed(true,true,false),"Honor APK version gate");
-  session.destroy();ok(!session.visualsAllowed(true,true,true)&&!session.current(focus),"Drop destroyed activity");
+  session.destroy();ok(!session.visualsAllowed(true,true,true)&&!session.featureAllowed(true,true)&&!session.current(focus),"Drop destroyed activity");
   System.out.println("PASS: background material retention, animation suspension, foreground generations, focus recovery and teardown");
  }
 }

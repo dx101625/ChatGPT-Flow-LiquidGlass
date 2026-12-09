@@ -30,6 +30,17 @@ final class ImeWindowCompat {
         } catch (ReflectiveOperationException ignored) { return false; }
     }
 
+    static int imeBottom(View decor) {
+        if (android.os.Build.VERSION.SDK_INT < 30 || decor == null) return 0;
+        try {
+            android.view.WindowInsets insets = decor.getRootWindowInsets();
+            if (insets == null) return 0;
+            return Math.max(0, insets.getInsets(android.view.WindowInsets.Type.ime()).bottom);
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
     boolean isActive() { return active; }
 
     void update(Window target, boolean use, int base, int speed, int strength) {

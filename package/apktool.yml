@@ -1,5 +1,5 @@
 version: 2.12.1
-apkFileName: ChatGPT流光背景_1.0.31.apk
+apkFileName: ChatGPT-Flow-LiquidGlass.apk
 usesFramework:
   ids:
   - 1
@@ -9,8 +9,8 @@ sdkInfo:
 packageInfo:
   forcedPackageId: 127
 versionInfo:
-  versionCode: 32
-  versionName: 1.0.31
+  versionCode: 59
+  versionName: 1.0.33-lg.1
 doNotCompress:
 - arsc
 - dex

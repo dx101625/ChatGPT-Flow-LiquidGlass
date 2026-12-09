@@ -7,8 +7,22 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** Compose names and call signatures for supported ChatGPT builds. */
-final class ComposeSymbols {
+public final class ComposeSymbols {
+    public static final int[] SUPPORTED_BUILDS = {
+            2630709, 2630717, 2630718,
+            2631421, 2631424, 2631428, 2631431, 2631432,
+            2632100, 2632116, 2632128, 2632129,
+            2632815,
+            2633521
+    };
     static final int BUILD_WITH_SHARED_GRADIENT = 2631421;
+
+    public static boolean isSupportedBuild(long versionCode) {
+        for (int b : SUPPORTED_BUILDS) {
+            if (b == versionCode) return true;
+        }
+        return false;
+    }
     private static final Map<String, String> BUILD_2630717 = aliases(
             "g5i0 u2i0", "a1q c0q", "k771 r971", "pib0 lhb0", "akf kjf", "yjf jjf",
             "f5i0 t2i0", "b600 y400", "wjf hjf", "ec60 x960", "qwj0 guj0",
@@ -189,6 +203,46 @@ final class ComposeSymbols {
             "v0v x0w", "wnd0 fy30", "yz6#invoke mjq#I", "zsa0 jse0", "om50 dk90",
             "c1c0#o up81#s", "xx91 j8a1", "io.sentry.compose.e io.sentry.compose.d", "nst jtv", "g780 otu0");
 
+    private static final Map<String, String> BUILD_2632815 = aliases(
+            "g5i0 dep0", "g5i0#C dep0#A", "a1q j7s", "k771 xbe1", "pib0 rai0",
+            "akf ehg", "yjf dhg", "f5i0 cep0", "b600 j660", "wjf bhg",
+            "ec60 bgc0", "qwj0 c9r0", "qwj0#R c9r0#Q", "ol2 c03", "ol2#s c03#q",
+            "ol2#o c03#n", "ew2 gb3", "sw2 tb3", "y6x yyz", "p550 c7b0",
+            "vox0 ab41", "x3t0#c nb21#q0", "isv0#a hsb1#n", "mut#f dfw#g", "cja0#x u7f1#u",
+            "o500 y560", "bl7#F lah1#L", "kha0#a0 imv#U", "qwj0#e1 c9r0#c1", "androidx.compose.ui.node.LayoutNode.N1 K1", "androidx.compose.ui.node.LayoutNode.o p",
+            "qod1#f dnn1#d", "qod1#d j4m#invoke", "xwa zcb", "ewj0 rep0", "p4b glu0",
+            "t0u rlw", "t0u#l rlw#m", "yd01 q871", "tpb0 mhi0", "ijn0 o1t0",
+            "j3c1 aoj1", "dt51 lyc1", "lqf0#J txg#y", "grf1#e c9n1#b", "x6z0 ax51",
+            "bu00 vu60", "au00 uu60", "au00#W0 uu60#W0", "au00#w1 uu60#v1", "vb6#z opg#x",
+            "p5y0 it41", "r5y0 kt41", "sz2#l ofd0#j", "yau uvw", "nt51 uyc1",
+            "ot51 vyc1", "xa01#f c571#f", "kfi0 hqp0", "fy91#f usw#d", "nbf1#c ren1#d",
+            "v0v rkw", "zsa0 lzf0", "om50 xea0", "c1c0#o j0e0#u", "xx91 o4c1",
+            "io.sentry.compose.e io.sentry.compose.d", "nst odw", "g780#invoke t52#invoke", "yz6#invoke luk1#h", "wnd0 x2o0");
+
+    private static final Map<String, String> BUILD_2633521 = aliases(
+            "g5i0 tgp0", "g5i0#C tgp0#B", "a1q p8s", "k771 soe1", "pib0 nci0",
+            "akf xfg", "yjf vfg", "f5i0 sgp0", "b600 pe60", "wjf tfg",
+            "ec60 lmc0", "qwj0 androidx.compose.ui.node.NodeCoordinator",
+            "qwj0#R androidx.compose.ui.node.NodeCoordinator#T",
+            "qwj0#e1 androidx.compose.ui.node.NodeCoordinator#j1",
+            "qwj0#a1 androidx.compose.ui.node.NodeCoordinator#i1",
+            "qwj0.W1 X1",
+            "ol2 ly2", "ol2#s ly2#q", "ol2#o ly2#n",
+            "ew2 w93", "sw2 ha3", "y6x b200", "p550 zdb0",
+            "vox0 up41", "x3t0#c owg#D", "isv0#a knl1#e", "mut#f vhw#f", "cja0#x v461#x",
+            "o500 fe60", "bl7#F knl1#A", "kha0#a0 egq#X",
+            "androidx.compose.ui.node.LayoutNode.N1 L1", "androidx.compose.ui.node.LayoutNode.o p",
+            "qod1#f wvn1#f", "qod1#d bif0#invoke", "xwa gbb", "ewj0 ehp0", "p4b wab",
+            "t0u gow", "t0u#l gow#m", "yd01 xn71", "tpb0 zii0", "ijn0 q4t0",
+            "j3c1 v0k1", "dt51 acd1", "lqf0#J fak1#y", "grf1#e xjn1#d", "x6z0 dd61",
+            "bu00 z270", "au00 y270", "au00#W0 y270#W0", "au00#w1 y270#w1", "vb6#z fp6#B",
+            "p5y0 m951", "r5y0 o951", "nbf1#c ntn1#a",
+            "v0v fnw", "zsa0 f6g0", "om50 ama0", "c1c0#o egq#i", "xx91 mic1",
+            "io.sentry.compose.e io.sentry.compose.d", "nst dgw",
+            "g780#invoke ul61#invoke", "yz6#invoke s7l1#h", "wnd0 pex",
+            "cim0#d pkm0#d", "bf71 hu71", "h0u u2u", "ob60 qj60",
+            "dgc0 nmc0", "dgc0#t nmc0#u", "egc0 omc0");
+
     final int build;
     private final ClassLoader loader;
     private final Map<String, String> names;
@@ -200,6 +254,10 @@ final class ComposeSymbols {
     }
 
     static ComposeSymbols select(ClassLoader loader) throws ReflectiveOperationException {
+        ComposeSymbols build2633521 = new ComposeSymbols(loader, 2633521, BUILD_2633521);
+        if (build2633521.matches()) return build2633521;
+        ComposeSymbols build2632815 = new ComposeSymbols(loader, 2632815, BUILD_2632815);
+        if (build2632815.matches()) return build2632815;
         ComposeSymbols build2632129 = new ComposeSymbols(loader, 2632129, BUILD_2632129);
         if (build2632129.matches()) return build2632129;
         ComposeSymbols build2632128 = new ComposeSymbols(loader, 2632128, BUILD_2632128);
@@ -224,7 +282,7 @@ final class ComposeSymbols {
         if (build2630717.matches()) return build2630717;
         ComposeSymbols build2630718 = new ComposeSymbols(loader, 2630718, BUILD_2630718);
         if (build2630718.matches()) return build2630718;
-        throw new ClassNotFoundException("No Compose mapping matched builds 2630709, 2630717, 2630718, 2631421, 2631424, 2631428, 2631431, 2631432, 2632100, 2632116, 2632128 or 2632129");
+        throw new ClassNotFoundException("No Compose mapping matched builds 2630709, 2630717, 2630718, 2631421, 2631424, 2631428, 2631431, 2631432, 2632100, 2632116, 2632128, 2632129, 2632815 or 2633521");
     }
 
     boolean usesSharedGradient() {
@@ -232,7 +290,11 @@ final class ComposeSymbols {
     }
 
     boolean uses321Signatures() {
-        return build == 2632100 || build == 2632116 || build == 2632128 || build == 2632129;
+        return build == 2632100 || build == 2632116 || build == 2632128 || build == 2632129 || uses328Signatures();
+    }
+
+    boolean uses328Signatures() {
+        return build == 2632815 || build == 2633521;
     }
 
     boolean hasAlias(String owner, String member) {

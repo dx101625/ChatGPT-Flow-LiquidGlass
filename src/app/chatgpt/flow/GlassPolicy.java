@@ -1,101 +1,288 @@
 package app.chatgpt.flow;
 
-/** Targets the chat chrome, leaving message bodies and tiny icon primitives alone. */
+/** Targets ChatGPT chrome, floating controls, search bars, pills, sheets, menus, and dialogs. */
 public final class GlassPolicy {
-    public static final int NONE=0, BUTTON=1, SWITCH=2, INPUT=3, VOICE=4, MENU=5, EXCLUDE=6, SELECTED_TAB=7, PLAIN_BUTTON=8;
+    public static final int NONE = 0, BUTTON = 1, SWITCH = 2, INPUT = 3, VOICE = 4,
+            MENU = 5, EXCLUDE = 6, SELECTED_TAB = 7, PLAIN_BUTTON = 8,
+            COMPOSER_MENU = 9, MODE_TRACK = 10, PILL = 11, SETTINGS_CARD = 12,
+            TAB_BAR = 13;
+
     private GlassPolicy() {}
+
     public static int kind(String tag) {
         if (tag == null) return NONE;
-        if(tag.equals("FlowModeSelectionIndicator"))return SELECTED_TAB;
-        if(composerButton(tag))return PLAIN_BUTTON;
-        if(tag.contains("Scrim") || tag.contains("CursorHandle") || tag.contains("SelectionHandle"))return EXCLUDE;
+        if (tag.equals("FlowModeSelectionIndicator")) return SELECTED_TAB;
+        if (composerButton(tag)) return PLAIN_BUTTON;
+        if (tag.contains("Scrim") || tag.contains("CursorHandle") || tag.contains("SelectionHandle")) return EXCLUDE;
+        if (pillTag(tag)) return PILL;
         if (menuTag(tag)) return MENU;
         if (tag.equals("ComposerVoiceButton") || tag.equals("ConversationTopBarVoiceButton")) return VOICE;
-        if (tag.equals("WorkModeToggle") || tag.equals("SegmentedPillTabRow") || tag.equals("TopBarPill")) return SWITCH;
-        if (tag.equals("MultilineComposerLayout") || tag.equals("MultilineComposerLayoutContent")
+        if (tag.equals("SegmentedPillTabRow") || tag.equals("PillTabRow")) return MODE_TRACK;
+        if (tag.equals("WorkModeToggle") || tag.equals("TopBarPill") || tag.equals("PillSelector")) return SWITCH;
+        if (inputTag(tag)) return INPUT;
+        if (buttonTag(tag)) return BUTTON;
+        if (tag.endsWith("SettingsScreen") || tag.endsWith("SettingsContent")) return SETTINGS_CARD;
+        return NONE;
+    }
+
+    public static int combine(int current, int parent) {
+        if (current == EXCLUDE || parent == EXCLUDE) return EXCLUDE;
+        if (current == PLAIN_BUTTON || parent == PLAIN_BUTTON) return PLAIN_BUTTON;
+        if (current == SELECTED_TAB || parent == SELECTED_TAB) return SELECTED_TAB;
+        if (current == PILL || parent == PILL) return PILL;
+        if (current == MENU || parent == MENU) return MENU;
+        if (current == VOICE || parent == VOICE) return VOICE;
+        if (current == MODE_TRACK || parent == MODE_TRACK) return MODE_TRACK;
+        if (current == SWITCH || parent == SWITCH) return SWITCH;
+        if (current == BUTTON || parent == BUTTON) return BUTTON;
+        if (current == SETTINGS_CARD || parent == SETTINGS_CARD) return SETTINGS_CARD;
+        return current != NONE ? current : parent;
+    }
+
+    public static boolean inputTag(String tag) {
+        return tag.equals("MultilineComposerLayout") || tag.equals("MultilineComposerLayoutContent")
                 || tag.equals("MultilineComposerLayoutContentImpl") || tag.equals("ComposerInputHost")
                 || tag.equals("ComposerInputHostContent") || tag.equals("ComposerLayout")
                 || tag.equals("ConversationComposer") || tag.equals("ChatComposer")
-                || tag.equals("MultilineComposerTextFieldContent") || tag.equals("MultilineComposerTextFieldContentImpl")) return INPUT;
-        if (tag.equals("ConversationTopBar") || tag.equals("ConversationTopBarIconButton")
-                || tag.equals("ConversationTopBarNewChatButton") || tag.equals("MainScreenTopBar")
-                || tag.equals("TabTopBar") || tag.equals("TopBarNavButton") || tag.equals("TopBarButton")
-                || tag.equals("NewChatButton") || tag.equals("SidebarMenuIcon") || tag.equals("SidebarLogoButton")
+                || tag.equals("MainComposer") || tag.equals("WorkComposer") || tag.equals("CalpicoComposer")
+                || tag.equals("ComposerInputPanel") || tag.equals("ComposerInputPanelHost")
+                || tag.equals("VoiceNoteComposerPanel") || tag.equals("VoiceNoteComposerPanelImpl")
+                || tag.equals("WritingBlockFollowUpComposer") || tag.equals("WritingBlockMagicEditComposer")
+                || tag.equals("ThemePreviewComposer")
+                || tag.equals("MultilineComposerTextFieldContent") || tag.equals("MultilineComposerTextFieldContentImpl");
+    }
+
+    public static boolean pillTag(String tag) {
+        return tag.equals("ConversationSearchBar") || tag.equals("ConversationSearchPill")
+                || tag.equals("SettingsSearchBar") || tag.equals("BottomSearchBar")
+                || tag.equals("SuggestionPill") || tag.equals("BusinessProfileStarterPill")
+                || tag.equals("TaskPill") || tag.equals("AutomationTaskPill") || tag.equals("AutomationTaskPillImpl")
+                || tag.equals("ConversationComposerPill") || tag.equals("ConversationImageActionPill")
+                || tag.equals("ConversationTopBarPill") || tag.equals("ConversationTopBarUpgradePill")
+                || tag.equals("CodexRemoteTopBarThreadPill") || tag.equals("CodexRemoteTopBarThreadPillContent")
+                || tag.equals("ViewModePill") || tag.equals("TppNuxModePill")
+                || tag.equals("ComposerChip") || tag.equals("ComposerChipImpl") || tag.equals("ComposerContextChip")
+                || tag.equals("ComposerAttachmentCard") || tag.equals("ComposerAttachmentCardImpl")
+                || tag.equals("ComposerEyebrowSurface") || tag.equals("ComposerEyebrowBanner")
+                || tag.equals("ActionChip") || tag.equals("SystemHintChip") || tag.equals("SystemHintChipImpl")
+                || tag.equals("UpsellAssistChip");
+    }
+
+    public static boolean buttonTag(String tag) {
+        return tag.equals("ConversationTopBar") || tag.equals("ConversationTopBarIconButton")
+                || tag.equals("ConversationTopBarNewChatButton") || tag.equals("ConversationTopBarNewChat")
+                || tag.equals("ConversationTopBarAction") || tag.equals("ConversationShareButton")
+                || tag.equals("TopShareButton") || tag.equals("ConversationTitleMenuButton")
+                || tag.equals("MainScreenTopBar") || tag.equals("TabTopBar") || tag.equals("TopBar")
+                || tag.equals("AllChatsTopBar") || tag.equals("ConversationEditingTopBar")
+                || tag.equals("ActivityDetailTopBar") || tag.equals("BusinessDetailsTopBar")
+                || tag.equals("SkillsDetailsTopBar") || tag.equals("WritingBlockEditTopBar")
+                || tag.equals("CalpicoAnswerExpansionTopBar")
+                || tag.equals("CodexRemoteHomeTopBar") || tag.equals("CodexRemoteHomeTopBarContent")
+                || tag.equals("CodexRemoteNewThreadTopBar") || tag.equals("CodexRemoteNewThreadTopBarContent")
+                || tag.equals("CodexRemoteProjectTopBar") || tag.equals("CodexRemoteProjectTopBarContent")
+                || tag.equals("CodexRemoteTopBarStatusAction")
+                || tag.equals("TopBarNavButton") || tag.equals("TopBarButton")
+                || tag.equals("TopBarUpgradeButton") || tag.equals("UpgradeToPlusButton")
+                || tag.equals("NewChatButton") || tag.equals("TempChatButton")
+                || tag.equals("TemporaryChatActionsMenuButton") || tag.equals("BackButton")
+                || tag.equals("BottomSearchBarCloseButton") || tag.equals("BeaconModalCloseButton")
+                || tag.equals("ScrollToBottomButton") || tag.equals("ScrollToBottom")
+                || tag.equals("SearchJumpButton")
+                || tag.equals("SidebarMenuIcon") || tag.equals("SidebarLogoButton")
+                || tag.equals("MainTabSidebarMenuButton") || tag.equals("VoiceModeSidebarMenuButton")
+                || tag.equals("VoiceModeTopAppBarMicButton") || tag.equals("VoiceCameraControlButton")
+                || tag.equals("VoiceFilledIconButton") || tag.equals("VoiceActionMicButton")
+                || tag.equals("SwitchCameraButton") || tag.equals("TorchButton")
+                || tag.equals("ConversationImageShopIconButton") || tag.equals("BrowserViewerIconButton")
+                || tag.equals("VisualizationExpansionButton")
                 || tag.equals("ComposerIconButton") || tag.equals("ComposerAttachButton")
                 || tag.equals("ComposerAttachmentsButton") || tag.equals("ComposerAttachmentsButtonImpl")
-                || tag.equals("ComposerDictationButton") || tag.equals("ComposerActionButton")) return BUTTON;
-        return NONE;
+                || tag.equals("ComposerDictationButton") || tag.equals("ComposerActionButton");
     }
-    public static int combine(int current, int parent) {
-        if(current==EXCLUDE || parent==EXCLUDE)return EXCLUDE;
-        if(current==PLAIN_BUTTON || parent==PLAIN_BUTTON)return PLAIN_BUTTON;
-        if(current==SELECTED_TAB || parent==SELECTED_TAB)return SELECTED_TAB;
-        if(current==MENU || parent==MENU)return MENU;
-        if (current==VOICE || parent==VOICE) return VOICE;
-        if (current==SWITCH || parent==SWITCH) return SWITCH;
-        if (current==BUTTON || parent==BUTTON) return BUTTON;
-        return current!=NONE ? current : parent;
-    }
-    public static boolean menuTag(String tag){
+
+    public static boolean menuTag(String tag) {
+        if (tag.contains("StyleSheet")
+                || tag.equals("SidebarLayout")
+                || tag.equals("CollapsibleSidebarLayout")
+                || tag.equals("ConversationSidebarLayout")
+                || tag.equals("SidebarContentWithTabBar")
+                || tag.equals("SidebarContentWithEffects")
+                || tag.equals("ModalOverlayBackground")) return false;
         return tag.startsWith("Sidebar") || tag.equals("ConversationSidebar") || tag.equals("ConversationSidebarContent")
                 || tag.equals("FlowSidebarMaterialSurface")
-                || tag.equals("SidebarContentLayer") || tag.equals("SidebarContentWithEffects")
+                || tag.equals("SidebarContentLayer")
                 || tag.contains("PopupMenu") || tag.contains("ContextMenu")
                 || tag.contains("Dropdown") || tag.contains("Popover")
-                || tag.contains("BottomSheet") || tag.endsWith("Menu")
-                || tag.endsWith("MenuContent") || tag.endsWith("MenuContainer")
-                || tag.endsWith("SettingsScreen") || tag.endsWith("SettingsContent");
+                || tag.contains("BottomSheet")
+                || tag.endsWith("Sheet") || tag.endsWith("SheetContent")
+                || tag.endsWith("SheetSurface") || tag.endsWith("SheetLayout") || tag.endsWith("SheetHost")
+                || tag.endsWith("Dialog") || tag.endsWith("DialogContent")
+                || tag.endsWith("DialogSurface") || tag.endsWith("DialogImpl")
+                || tag.contains("Modal")
+                || tag.equals("ModelPickerSliderPopup") || tag.equals("ModelPickerSliderPopupLayout")
+                || tag.equals("TooltipPopup") || tag.equals("FloatingPanel") || tag.equals("FloatingBarView")
+                || tag.endsWith("Menu") || tag.endsWith("MenuContent") || tag.endsWith("MenuContainer");
     }
-    public static boolean settingsTag(String tag){return tag!=null && (tag.equals("YouScreen") || tag.contains("Settings"));}
-    public static boolean selected(int kind,float width,float height,float density,int color,boolean dark){
-        return kind==SELECTED_TAB && width>=48*density && width<=220*density && height>=28*density && height<=64*density;
+
+    public static boolean settingsTag(String tag) {
+        return tag != null && (tag.equals("YouScreen") || tag.contains("Settings"));
     }
+
+    public static boolean isMenu(int kind) {
+        return kind == MENU || kind == COMPOSER_MENU;
+    }
+
+    public static boolean supportsLiquid(int kind) {
+        return kind == INPUT || kind == BUTTON || kind == SWITCH || kind == VOICE
+                || kind == MODE_TRACK || kind == SELECTED_TAB || kind == COMPOSER_MENU
+                || kind == MENU || kind == PILL || kind == SETTINGS_CARD || kind == TAB_BAR;
+    }
+
+    public static boolean materialEnabled(int kind, boolean frosted, boolean liquid) {
+        return frosted || (liquid && supportsLiquid(kind));
+    }
+
+    /**
+     * Whether a Liquid Glass surface should record underlying screen body content into its lens backdrop.
+     * Keep pure FlowRenderer glass on the composer input so chat messages never bleed behind typed text
+     * (including right after returning from background or when the IME opens), while preserving live
+     * underlying refraction on top-bar buttons, pills, floating menus, and the bottom tab bar.
+     */
+    public static boolean includeSceneBody(int role, boolean sidebarDrawer, boolean inSettings, boolean compactMenuControl) {
+        return role != INPUT
+                && !sidebarDrawer
+                && role != SETTINGS_CARD
+                && !(inSettings && role != PILL)
+                && !compactMenuControl;
+    }
+
+    public static boolean composerLens(int role, float width, float height, float density) {
+        return role == INPUT && width >= 140 * density && height >= 40 * density;
+    }
+
+    public static boolean pillLens(int role, float width, float height, float density) {
+        return role == PILL && width >= 44 * density && width <= 640 * density
+                && height >= 26 * density && height <= 96 * density;
+    }
+
+    public static boolean composerShadowSurface(float width, float height, float density) {
+        return density > 0 && Float.isFinite(width) && Float.isFinite(height)
+                && width >= 140 * density && height >= 36 * density && height <= 420 * density
+                && width >= .85f * height;
+    }
+
+    public static boolean liquidShadowSurface(int role, float width, float height, float density) {
+        if (density <= 0 || !Float.isFinite(width) || !Float.isFinite(height)) return false;
+        if (role == INPUT) return composerShadowSurface(width, height, density);
+        if (role == PILL) return pillLens(role, width, height, density);
+        if (role == BUTTON || role == SWITCH || role == SELECTED_TAB) {
+            return width >= 28 * density && width <= 280 * density
+                    && height >= 28 * density && height <= 88 * density;
+        }
+        if (role == COMPOSER_MENU || role == MENU || role == SETTINGS_CARD) {
+            return width >= 120 * density && width <= 680 * density
+                    && height >= 36 * density && height <= 1500 * density;
+        }
+        return false;
+    }
+
+    public static boolean modeTrack(int role, float width, float height, float density) {
+        return role == MODE_TRACK && width >= 106 * density && width <= 272 * density
+                && height >= 28 * density && height <= 72 * density && width >= 2.65f * height;
+    }
+
+    public static boolean selected(int kind, float width, float height, float density, int color, boolean dark) {
+        return kind == SELECTED_TAB && width >= 48 * density && width <= 220 * density
+                && height >= 28 * density && height <= 64 * density;
+    }
+
     public static boolean inject(String tag) {
-        return "FlowSidebarMaterialSurface".equals(tag);
+        return "FlowSidebarMaterialSurface".equals(tag) || "MainTabBarContent".equals(tag);
     }
-    public static boolean suppressBoundaryFade(int kind,boolean insideChatRoot){
-        if(kind==MENU || kind==EXCLUDE || kind==PLAIN_BUTTON)return false;
-        return kind==INPUT || insideChatRoot;
+
+    public static boolean suppressBoundaryFade(int kind, boolean insideChatRoot) {
+        if (isMenu(kind) || kind == EXCLUDE || kind == PLAIN_BUTTON) return false;
+        return kind == INPUT || kind == PILL || insideChatRoot;
     }
-    public static int inherit(int nearest,int ancestor){
-        if(nearest==EXCLUDE || ancestor==EXCLUDE)return EXCLUDE;
-        return nearest==NONE?ancestor:nearest;
+
+    public static int inherit(int nearest, int ancestor) {
+        if (nearest == EXCLUDE || ancestor == EXCLUDE) return EXCLUDE;
+        return nearest == NONE ? ancestor : nearest;
     }
-    public static boolean sidebarSurface(float width,float height,float density){
-        return density>0 && width>=180*density && height>=240*density && width<=680*density && height<=1600*density;
+
+    public static boolean sidebarSurface(float width, float height, float density) {
+        return density > 0 && width >= 180 * density && height >= 240 * density
+                && width <= 680 * density && height <= 1600 * density;
     }
-    public static boolean composerButton(String tag){
+
+    public static boolean composerButton(String tag) {
         return "ComposerAttachButton".equals(tag) || "ComposerAttachmentsButton".equals(tag)
                 || "ComposerAttachmentsButtonImpl".equals(tag) || "ComposerIconButton".equals(tag)
                 || "ComposerDictationButton".equals(tag) || "ComposerActionButton".equals(tag)
                 || "ComposerVoiceButton".equals(tag);
     }
-    public static boolean panelPathEligible(int kind,float width,float height,float scopeWidth,float scopeHeight,
-                                            float density,int color,boolean dark){
-        boolean container=kind==INPUT && width>=140*density && height>=44*density
-                || kind==MENU && (width>=140*density && height>=36*density || width>=120*density && height>=72*density);
-        return container
-                && eligible(kind,width,height,scopeWidth,scopeHeight,density,color,dark);
+
+    public static boolean panelPathEligible(int kind, float width, float height, float scopeWidth, float scopeHeight,
+                                            float density, int color, boolean dark) {
+        boolean container = composerLens(kind, width, height, density)
+                || pillLens(kind, width, height, density)
+                || modeTrack(kind, width, height, density)
+                || selected(kind, width, height, density, color, dark)
+                || (isMenu(kind) || kind == SETTINGS_CARD)
+                        && (width >= 140 * density && height >= 36 * density || width >= 120 * density && height >= 72 * density);
+        return container && eligible(kind, width, height, scopeWidth, scopeHeight, density, color, dark);
     }
+
     public static boolean eligible(int kind, float width, float height, float scopeWidth,
                                    float scopeHeight, float density, int color, boolean dark) {
-        if (kind==NONE || kind==EXCLUDE || kind==PLAIN_BUTTON || density<=0 || !Float.isFinite(width) || !Float.isFinite(height)) return false;
-        if (width<28*density || height<28*density || height>(kind==MENU?1500:kind==INPUT?1200:240)*density) return false;
-        float coverage=kind==SWITCH?.25f:.68f;
-        if (width<scopeWidth*coverage || height<scopeHeight*.6f) return false;
-        if (kind==MENU && width>680*density)return false;
-        if (kind!=INPUT && kind!=MENU && (width>280*density || height>88*density)) return false;
-        if ((color>>>24)<20) return false;
-        if(kind==MENU && (color>>>24)<160)return false;
-        int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;
-        if(kind==SELECTED_TAB && (color>>>24)>=160)return true;
-        // A tagged, full-size panel is a backdrop even when it is near-black or near-white.
-        // This also handles a theme transition before the conversation redraws its palette.
-        if((kind==INPUT && width>=140*density && height>=44*density
-                || kind==MENU && (width>=140*density && height>=36*density || width>=120*density && height>=72*density)) && (color>>>24)>=160)return true;
+        if (kind == NONE || kind == EXCLUDE || kind == PLAIN_BUTTON || density <= 0
+                || !Float.isFinite(width) || !Float.isFinite(height)) return false;
+        boolean menu = isMenu(kind) || kind == SETTINGS_CARD;
+        float minDim = kind == PILL ? 26 * density : 28 * density;
+        float maxHeight = (menu ? 1500 : kind == INPUT ? 1200 : kind == PILL ? 96 : 240) * density;
+        if (width < minDim || height < minDim || height > maxHeight) return false;
+        float coverage = kind == SWITCH ? .25f : kind == PILL ? .62f : .68f;
+        if (width < scopeWidth * coverage || height < scopeHeight * .6f) return false;
+        if (menu && width > 680 * density) return false;
+        if (kind == PILL && (width < 44 * density || width > 640 * density)) return false;
+        if (kind != INPUT && kind != PILL && !menu && (width > 280 * density || height > 88 * density)) return false;
+        int a = color >>> 24;
+        if (a < 20) return false;
+        if (kind == MODE_TRACK) return a >= 160 && modeTrack(kind, width, height, density);
+        if (menu && a < 160) return false;
+        if (kind == PILL && a < 24) return false;
+        int r = (color >>> 16) & 255, g = (color >>> 8) & 255, b = color & 255;
+        if (kind == SELECTED_TAB && a >= 160) return true;
+        // A tagged, full-size panel or search bar is a backdrop even when near-black or near-white.
+        if ((kind == INPUT && width >= 140 * density && height >= 40 * density
+                || kind == PILL && width >= 120 * density && height >= 34 * density && a >= 28
+                || menu && (width >= 140 * density && height >= 36 * density || width >= 120 * density && height >= 72 * density))
+                && (kind == PILL || a >= 160)) return true;
         // Black vectors in light mode, and white vectors in dark mode, retain their paints.
-        if (!dark && r<65 && g<65 && b<65) return false;
-        if (dark && r>220 && g>220 && b>220) return false;
+        if (!dark && r < 65 && g < 65 && b < 65) return false;
+        if (dark && r > 220 && g > 220 && b > 220) return false;
         return true;
+    }
+
+    public static boolean composerBackground(float width, float height, float scopeWidth, float scopeHeight,
+                                             float density, int color) {
+        return composerLens(INPUT, width, height, density) && (color >>> 24) >= 224
+                && width >= scopeWidth * .90f && height >= scopeHeight * .86f;
+    }
+
+    public static boolean duplicateComposerBacking(int color, boolean clearCenter) {
+        if ((color >>> 24) >= 160) return true;
+        if (!clearCenter || (color >>> 24) < 20) return false;
+        int r = (color >>> 16) & 255, g = (color >>> 8) & 255, b = color & 255;
+        return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 42;
+    }
+
+    public static boolean sameComposerSurface(float left, float top, float right, float bottom,
+                                              float otherLeft, float otherTop, float otherRight, float otherBottom,
+                                              float density) {
+        float inset = 6f * density;
+        return Math.abs(left - otherLeft) < inset && Math.abs(top - otherTop) < inset
+                && Math.abs(right - otherRight) < inset && Math.abs(bottom - otherBottom) < inset;
     }
 }

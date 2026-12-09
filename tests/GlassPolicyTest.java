@@ -1,4 +1,6 @@
 import app.chatgpt.flow.GlassPolicy;
+import app.chatgpt.flow.ComposerOptics;
+import app.chatgpt.flow.ComposeSymbols;
 class GlassPolicyTest {
  static void ok(boolean b,String label){if(!b)throw new AssertionError(label);}
  static boolean fill(int k,float w,float h,float sw,float sh,int color){return GlassPolicy.eligible(k,w,h,sw,sh,1,color,false);}
@@ -7,6 +9,51 @@ class GlassPolicyTest {
   ok(fill(GlassPolicy.SWITCH,180,48,180,48,0xffe6e6e6),"Chat/work track");
   ok(fill(GlassPolicy.SWITCH,86,40,180,48,0xffffffff),"Selected tab indicator");
   ok(fill(GlassPolicy.INPUT,370,54,370,54,0xffffffff),"Input bar");
+  ok(GlassPolicy.composerLens(GlassPolicy.INPUT,370,48,1),"Collapsed composer thick glass");
+  ok(GlassPolicy.composerLens(GlassPolicy.INPUT,740,172,2),"Expanded composer thick glass at scaled density");
+  ok(!GlassPolicy.composerLens(GlassPolicy.COMPOSER_MENU,256,317,1),"Attachment card retains its own material");
+  ok(GlassPolicy.materialEnabled(GlassPolicy.INPUT,false,true),"Liquid composer without frosted overlay");
+  ok(GlassPolicy.materialEnabled(GlassPolicy.COMPOSER_MENU,false,true),"Attachment liquid glass without frost");
+  ok(GlassPolicy.materialEnabled(GlassPolicy.MENU,false,true),"Menus, sidebar, sheets and dialogs use clear liquid glass");
+  ok(GlassPolicy.materialEnabled(GlassPolicy.PILL,false,true),"Search bars and floating pills use clear liquid glass");
+  ok(GlassPolicy.materialEnabled(GlassPolicy.MENU,true,false),"Generic menu uses independent frost");
+  ok(!GlassPolicy.materialEnabled(GlassPolicy.INPUT,false,false),"Both disabled returns to native composer");
+  ok(GlassPolicy.kind("ScrollToBottomButton")==GlassPolicy.BUTTON && fill(GlassPolicy.BUTTON,44,44,44,44,0xffffffff),"Scroll-to-bottom floating droplet");
+  ok(GlassPolicy.kind("ConversationSearchBar")==GlassPolicy.PILL && fill(GlassPolicy.PILL,256,40,256,40,0x28767680),"Sidebar translucent search bar pill");
+  ok(GlassPolicy.kind("SettingsSearchBar")==GlassPolicy.PILL && fill(GlassPolicy.PILL,340,46,340,46,0xfff2f2f7),"Settings search bar capsule");
+  ok(GlassPolicy.kind("SuggestionPill")==GlassPolicy.PILL && fill(GlassPolicy.PILL,168,38,168,38,0xffffffff),"Home suggestion capsule");
+  ok(GlassPolicy.kind("AlertDialogSurface")==GlassPolicy.MENU && fill(GlassPolicy.MENU,312,220,312,220,0xffffffff),"Alert dialog liquid glass card");
+  ok(GlassPolicy.kind("VoiceSelectionSheet")==GlassPolicy.MENU && !GlassPolicy.menuTag("AdoptedStyleSheet"),"Sheet surfaces without stylesheet false positives");
+  ok(GlassPolicy.kind("ModelPickerSliderPopup")==GlassPolicy.MENU,"Model picker popup uses liquid glass");
+  ok(GlassPolicy.liquidShadowSurface(GlassPolicy.PILL,256,40,1) && GlassPolicy.liquidShadowSurface(GlassPolicy.BUTTON,44,44,1),"Clear shadow suppression covers pills and floating buttons");
+  ComposerOptics pureCrystal = new ComposerOptics(98,74,0,68);
+  ComposerOptics prism = new ComposerOptics(96,96,95,92);
+  ok(pureCrystal.dispersionScale()==0f && prism.dispersionScale()>1f,"4D dispersion slider supports zero-rainbow crystal and high prism");
+  ok(prism.highlightScale()>pureCrystal.highlightScale() && prism.refractionScale()>pureCrystal.refractionScale(),"4D highlight and refraction scales follow sliders");
+  ok(ComposeSymbols.isSupportedBuild(2633521) && ComposeSymbols.isSupportedBuild(2632815) && ComposeSymbols.isSupportedBuild(2630709) && !ComposeSymbols.isSupportedBuild(2699999),"Strict build whitelist validation");
+  ComposerOptics normal = new ComposerOptics(55,65);
+  ComposerOptics clearer = new ComposerOptics(80,65);
+  ComposerOptics stronger = new ComposerOptics(55,90);
+  ok(clearer.centerOpacity(false)<normal.centerOpacity(false)
+     && clearer.centerOpacity(true)<normal.centerOpacity(true)
+     && clearer.edgeGain()==normal.edgeGain(),"Transparency does not change edge gain");
+  ok(stronger.edgeGain()>normal.edgeGain()
+     && stronger.centerOpacity(false)==normal.centerOpacity(false),"Edge strength does not change center opacity");
+  ok(new ComposerOptics(1000,-1).centerOpacity(false)==new ComposerOptics(100,0).centerOpacity(false),"Clamp imported transparency");
+  ComposerOptics clear = new ComposerOptics(ComposerOptics.DEFAULT_TRANSPARENCY,ComposerOptics.DEFAULT_REFRACTION);
+  ok(clear.centerOpacity(false)==0f && clear.centerOpacity(true)==0f,"Clear preset draws no center in either theme");
+  ok(clear.tintScale(false)==0f && clear.tintScale(true)==0f,"Clear preset applies zero milky tint in either theme");
+  ok(new ComposerOptics(70,78).tintScale(false)>0f,"Lower transparency retains smooth optical tint");
+  ok(new ComposerOptics(89,72).centerOpacity(false)>0f && new ComposerOptics(90,72).centerOpacity(false)==0f,
+     "Clear threshold preserves background exactly; lower values retain a backing");
+  ok(GlassPolicy.duplicateComposerBacking(0x64f4eef6,true),"Clear mode removes matched neutral secondary fills");
+  ok(!GlassPolicy.duplicateComposerBacking(0x64f4eef6,false),"Lower transparency keeps the original translucent feedback");
+  ok(!GlassPolicy.duplicateComposerBacking(0x646042de,true),"Keep colored translucent feedback");
+  ok(GlassPolicy.composerShadowSurface(1200,274,3.3f),"Expanded composer in the ColorOS screenshot");
+  ok(GlassPolicy.composerShadowSurface(370,44,1),"Collapsed input keeps its clear rim");
+  ok(!GlassPolicy.composerShadowSurface(132,132,3.3f),"Leave round action shadows alone");
+  ok(!GlassPolicy.composerShadowSurface(1200,1840,3.3f),"Do not remove full conversation or drawer shadows");
+  ok(new ComposerOptics(92,0).edgeGain()==0f && new ComposerOptics(92,100).edgeGain()==1f,"Use the full displacement range");
   ok(fill(GlassPolicy.INPUT,340,360,340,360,0xff303030),"Input with image and multiple lines exceeds old 240dp limit");
   ok(GlassPolicy.panelPathEligible(GlassPolicy.INPUT,340,220,340,220,1,0xff303030,true),"Multiline composer custom path");
   ok(GlassPolicy.eligible(GlassPolicy.MENU,288,804,288,804,1,0xff212121,true),"Dark drawer");
@@ -29,16 +76,38 @@ class GlassPolicyTest {
   ok(!fill(GlassPolicy.INPUT,2,30,300,48,0xff000000),"Keep text cursor");
   ok(GlassPolicy.kind("ConversationTopBarIconButton")==GlassPolicy.BUTTON,"Top tag");
   ok(GlassPolicy.kind("WorkModeToggle")==GlassPolicy.SWITCH,"Mode switch tag");
+  ok(GlassPolicy.kind("SegmentedPillTabRow")==GlassPolicy.MODE_TRACK,"Mode track is independent from the selection");
+  ok(GlassPolicy.materialEnabled(GlassPolicy.MODE_TRACK,false,true),"Track is styled with the clear preset and frost disabled");
+  ok(GlassPolicy.eligible(GlassPolicy.MODE_TRACK,510,132,510,132,3.3f,0xffe8e8e8,false),"Screenshot mode track dimensions");
+  ok(GlassPolicy.panelPathEligible(GlassPolicy.MODE_TRACK,510,132,510,132,3.3f,0xffe8e8e8,false),"Track can use the native path");
+  ok(!GlassPolicy.eligible(GlassPolicy.MODE_TRACK,244,107,244,107,3.3f,0xffe8e8e8,false),"A mode tab is not mistaken for the track");
+  ok(!GlassPolicy.eligible(GlassPolicy.MODE_TRACK,510,132,510,132,3.3f,0x33000000,false),"Keep native tab feedback paint");
+  ok(GlassPolicy.combine(GlassPolicy.SELECTED_TAB,GlassPolicy.MODE_TRACK)==GlassPolicy.SELECTED_TAB,"Keep the moving selection role within the track");
+  ok(GlassPolicy.composerBackground(1200,272,1200,272,3.3f,0xffeeeeee),"Measured native composer fill accepts the lens");
+  ok(!GlassPolicy.composerBackground(1228,298,1300,368,3.3f,0xffeeeeee),"Footer backing with insets is not the composer");
+  ok(!GlassPolicy.composerBackground(1200,272,1200,272,3.3f,0x90eeeeee),"Composer tint or highlight is not another lens");
+  ok(GlassPolicy.sameComposerSurface(36,1332,1236,1606,45,1350,1227,1596,3.3f),"Nested paint within the same composer does not add a second edge");
+  ok(!GlassPolicy.sameComposerSurface(36,1332,1236,1606,36,1232,1236,1606,3.3f),"Expanded geometry gets its own outline");
   ok(GlassPolicy.kind("MultilineComposerLayout")==GlassPolicy.INPUT,"Input tag");
   ok(!GlassPolicy.inject("ComposerAttachButton")&&!GlassPolicy.inject("ComposerDictationButton"),"No extra circle backgrounds on composer buttons");
   ok(!GlassPolicy.inject("ComposerVoiceButton"),"Preserve voice-specific color");
   ok(GlassPolicy.combine(GlassPolicy.SWITCH,GlassPolicy.BUTTON)==GlassPolicy.SWITCH,"Preserve tab selection context");
   ok(GlassPolicy.kind("PopupMenuCard")==GlassPolicy.MENU,"Popup card tag");
+  ok(fill(GlassPolicy.COMPOSER_MENU,256,317,256,317,0xffffffff),"Composer attachment menu surface");
+  ok(!fill(GlassPolicy.COMPOSER_MENU,235,56,235,56,0x22000000),"Keep attachment menu row press feedback");
   ok(GlassPolicy.kind("ComposerToolsMenuContainer")==GlassPolicy.MENU,"Secondary tools menu");
-  ok(GlassPolicy.kind("GeneralSettingsScreen")==GlassPolicy.MENU,"Settings page tag");
+  ok(GlassPolicy.kind("SettingsScreen")==GlassPolicy.SETTINGS_CARD && GlassPolicy.kind("GeneralSettingsScreen")==GlassPolicy.SETTINGS_CARD && GlassPolicy.settingsTag("GeneralSettingsScreen"),"Settings grouped rows use dedicated SETTINGS_CARD pure-flow glass role");
+  ok(GlassPolicy.panelPathEligible(GlassPolicy.SETTINGS_CARD,328,48,328,48,1,0xffffffff,false) && GlassPolicy.combine(GlassPolicy.PILL,GlassPolicy.SETTINGS_CARD)==GlassPolicy.PILL && GlassPolicy.combine(GlassPolicy.BUTTON,GlassPolicy.SETTINGS_CARD)==GlassPolicy.BUTTON,"Settings cards allow flush path glass while preserving search pills and top buttons");
+  ok(GlassPolicy.inject("FlowSidebarMaterialSurface") && GlassPolicy.inject("MainTabBarContent") && !GlassPolicy.inject("SidebarItem") && !GlassPolicy.inject("SettingsScreen"),"Only FlowSidebarMaterialSurface and MainTabBarContent inject sentry drawBehind");
+  ok(GlassPolicy.supportsLiquid(GlassPolicy.TAB_BAR) && GlassPolicy.materialEnabled(GlassPolicy.TAB_BAR,false,true),"Floating 4-tab dock supports Apple soft Liquid Glass");
+  ok(!GlassPolicy.includeSceneBody(GlassPolicy.INPUT,false,false,false),"Composer uses pure Flow liquid glass so chat text never bleeds behind typed text");
+  ok(GlassPolicy.includeSceneBody(GlassPolicy.BUTTON,false,false,false) && GlassPolicy.includeSceneBody(GlassPolicy.PILL,false,false,false) && GlassPolicy.includeSceneBody(GlassPolicy.COMPOSER_MENU,false,false,false) && GlassPolicy.includeSceneBody(GlassPolicy.TAB_BAR,false,false,false),"Top bar buttons, pills, floating menus, and bottom tab bar preserve live underlying scene refraction");
+  ok(!GlassPolicy.includeSceneBody(GlassPolicy.MENU,true,false,false) && !GlassPolicy.includeSceneBody(GlassPolicy.SETTINGS_CARD,false,true,false) && !GlassPolicy.includeSceneBody(GlassPolicy.MENU,false,false,true),"Sidebar drawer, settings cards, and compact sheet buttons stay pure Flow");
   ok(GlassPolicy.kind("ConversationSidebar")==GlassPolicy.MENU,"Sidebar panel");
   ok(GlassPolicy.kind("FlowSidebarMaterialSurface")==GlassPolicy.MENU,"Sidebar shaped background modifier");
   ok(GlassPolicy.kind("ConversationSidebarContent")==GlassPolicy.MENU,"Sidebar content root");
+  ok(GlassPolicy.kind("SidebarLayout")==GlassPolicy.NONE && GlassPolicy.kind("CollapsibleSidebarLayout")==GlassPolicy.NONE && GlassPolicy.kind("ConversationSidebarLayout")==GlassPolicy.NONE && GlassPolicy.kind("SidebarContentWithTabBar")==GlassPolicy.NONE && GlassPolicy.kind("SidebarContentWithEffects")==GlassPolicy.NONE && GlassPolicy.kind("ModalOverlayBackground")==GlassPolicy.NONE,"Outer sidebar/modal layout wrappers never hijack main/Codex content or top bar as MENU");
+  ok(GlassPolicy.kind("CodexRemoteHomeTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteHomeTopBarContent")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteNewThreadTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteProjectTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteTopBarThreadPill")==GlassPolicy.PILL,"Codex top bar buttons and thread title pill retain dedicated Liquid Glass roles");
   ok(GlassPolicy.kind("SidebarFloatingNewChatButton")==GlassPolicy.MENU,"Floating new chat action");
   ok(GlassPolicy.kind("SidebarAccountButton")==GlassPolicy.MENU,"Sidebar account action");
   ok(GlassPolicy.kind("SidebarFooter")==GlassPolicy.MENU,"Sidebar footer");

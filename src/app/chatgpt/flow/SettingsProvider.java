@@ -11,7 +11,7 @@ import android.os.Binder;
 
 /** Public, read-only visual preferences and verified ChatGPT hook heartbeat diagnostics. */
 public final class SettingsProvider extends ContentProvider {
-    public static final Uri URI = Uri.parse("content://local.chatgptflow.liquidglass.settings/config");
+    public static final Uri URI = Uri.parse("content://io.github.dx101625.chatgptflow.liquidglass.settings/config");
     public static final String PREFS = "appearance";
     public static final String DIAG_PREFS = "diagnostics";
     static final String LIQUID_GLASS_PREF = "liquid_glass_independent";

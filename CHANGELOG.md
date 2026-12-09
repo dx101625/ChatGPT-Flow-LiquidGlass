@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.0.33-lg.2
+
+- 正式迁移模块包名为 **`io.github.dx101625.chatgptflow.liquidglass`**，以符合 LSPosed 官方模块仓库（`Xposed-Modules-Repo`）上架审核规范；
+- 增强 `PreferenceMigration`，首次打开新包时自动无感导入原 `local.chatgptflow.liquidglass` 与上游包的全部外观、光学与帧率参数；
+- 全面升级 GitHub 仓库主页（`README.md`）视觉设计与实机效果展示。
+
 ## 1.0.33-lg.1
 
 - 完整适配 **ChatGPT `1.2026.335`（`versionCode: 2633521`）**：

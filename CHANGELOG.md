@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.0.33-lg.3
+
+- 彻底修复在 ChatGPT 文案编辑器（Canvas / WritingBlock）点击「版本历史」并切换历史版本时 **100% 触发 `RenderThread` 栈溢出闪退（HWUI `RenderNode::prepareTreeImpl` 环路）** 的严重问题：
+  - 查明根因为 `SceneBackdrop` 在非流光画布页面（如 `WritingBlockEditScreen`）走 `resolveFallbackContainer` 或切版本 `AnimatedContent` / 深层嵌套（`> 48` 层）时，会录制到内部缓存着旧 `sceneNode` 引用的 Compose `OwnedLayer`，导致 HWUI `RenderNode` 图形成闭环并在 `RenderThread` 递归栈溢出崩溃；
+  - 移除 `resolveFallbackContainer` 并仅允许底栏悬浮 Dock 跨分支复用主画布，同时将祖先遍历深度上限提升至 `256`，新增全局 `everConsumedNodes` / `everRecordedBranches` 双向环路硬防线，且在每次切换容器或脚手架时强制 `discardDisplayList()` 切断旧显示列表，从数学上彻底杜绝任何 `RenderNode` 环路闪退；
+  - 顺带将弹窗/底部抽屉内单行列表卡片（如「版本历史」条目，短边 `≤ 96dp`）切换为纯净流光液态玻璃，消除历史版本卡片内透出后方主聊天栏残影的问题。
+
 ## 1.0.33-lg.2
 
 - 正式迁移模块包名为 **`io.github.dx101625.chatgptflow.liquidglass`**，以符合 LSPosed 官方模块仓库（`Xposed-Modules-Repo`）上架审核规范；

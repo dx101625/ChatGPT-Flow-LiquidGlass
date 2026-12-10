@@ -1285,7 +1285,7 @@ final class GlassHooks {
             final int roleForBackdrop = liquidRole;
             boolean inSettings = c.inSettings || liquidRole == GlassPolicy.SETTINGS_CARD;
             float shortSide = Math.min(rect.width(), rect.height());
-            boolean compactMenuControl = GlassPolicy.isMenu(liquidRole) && shortSide <= 76f * density;
+            boolean compactMenuControl = GlassPolicy.isMenu(liquidRole) && shortSide <= 96f * density;
             // Pure FlowRenderer backdrop (no body / no WindowBackdrop) for:
             // 1. Composer input pill (prevents chat text from bleeding behind typed text on resume / IME / scroll)
             // 2. Actual full-height Sidebar drawers (tagged SIDEBAR_HOST, never floating + menus)

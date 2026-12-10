@@ -247,7 +247,7 @@ final class GlassRenderer {
                     p.rimStrength = 0.96f * rimScale;
                     p.innerShadow = 0.72f;
                 } else if (menu) {
-                    if (shortSide <= 76f * density) {
+                    if (shortSide <= 96f * density) {
                         // Compact buttons inside BottomSheets/Dialogs/Sidebar (e.g. Reset/Done):
                         // luminous pure-Flow glass so button labels never clash with underlying chat or composer.
                         p.bevel = Math.min(shortSide * 0.42f, density * (8f + 6f * refScale));

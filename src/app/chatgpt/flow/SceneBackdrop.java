@@ -37,6 +37,7 @@ final class SceneBackdrop {
 
     private RenderNode sceneNode;
     private final Set<Object> everRecordedBranches = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Set<Object> everConsumedNodes = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<Object> consumerBranches = Collections.newSetFromMap(new WeakHashMap<>());
     private WeakReference<Object> scaffoldDrawRef = new WeakReference<>(null);
     private WeakReference<Object> scaffoldLayoutRef = new WeakReference<>(null);
@@ -159,11 +160,11 @@ final class SceneBackdrop {
                 scaffoldDrawRef = new WeakReference<>(scaffoldDrawNode);
                 scaffoldLayoutRef = new WeakReference<>(ln);
                 invalidateBranchCache();
-                discardSceneNode(false);
+                discardSceneNode(true);
             }
             if (owner instanceof View && owner != scaffoldViewRef.get()) {
                 scaffoldViewRef = new WeakReference<>((View) owner);
-                discardSceneNode(false);
+                discardSceneNode(true);
             }
         } catch (Throwable ignored) {
         }
@@ -193,6 +194,7 @@ final class SceneBackdrop {
 
     void clear() {
         discardSceneNode(true);
+        everConsumedNodes.clear();
         consumerBranches.clear();
         invalidateBranchCache();
         scaffoldDrawRef = new WeakReference<>(null);
@@ -256,11 +258,11 @@ final class SceneBackdrop {
         try {
             if (scaffoldLn != null && isAncestor(scaffoldLn, controlLn)) {
                 container = resolveSlotContainer(scaffoldLn, controlLn);
-            } else if (scaffoldLn != null && !isAncestor(controlLn, scaffoldLn)) {
-                // Overlay sibling (e.g. MainTabBar, BottomSheet, Modal) above the active Flow scaffold.
+            } else if (scaffoldLn != null
+                    && (liquidRole == GlassPolicy.TAB_BAR || liquidRole == GlassPolicy.SELECTED_TAB)
+                    && !isAncestor(controlLn, scaffoldLn)) {
+                // Floating 4-tab bottom dock overlay sibling above the active Flow scaffold.
                 container = resolveSlotContainer(scaffoldLn, null);
-            } else if (liquidRole != GlassPolicy.MENU) {
-                container = resolveFallbackContainer(controlLn);
             }
         } catch (Throwable ignored) {
         }
@@ -293,10 +295,22 @@ final class SceneBackdrop {
         }
 
         if (lastContainerRef.get() != container) {
-            discardSceneNode(false);
+            discardSceneNode(true);
             consumerBranches.clear();
             invalidateBranchCache();
             lastContainerRef = new WeakReference<>(container);
+        }
+
+        // Hard cycle guard: if this control (or any ancestor up to root) sits inside a subtree
+        // that was already recorded into the active sceneNode, sever sceneNode immediately and
+        // render pure Flow so HWUI RenderNode::prepareTreeImpl can never enter a cycle.
+        if (hasAncestorIn(controlLn, everRecordedBranches)) {
+            discardSceneNode(true);
+            if (ownBranch != null && consumerBranches.add(ownBranch)) {
+                invalidateBranchCache();
+            }
+            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            return true;
         }
 
         Set<Object> chromeSet;
@@ -311,7 +325,8 @@ final class SceneBackdrop {
             for (int i = 0, n = children.size(); i < n; i++) {
                 Object child = children.get(i);
                 if (child != null && child != ownBranch
-                        && !consumerBranches.contains(child) && !chromeSet.contains(child)) {
+                        && !consumerBranches.contains(child) && !chromeSet.contains(child)
+                        && !containsConsumedDescendant(child)) {
                     otherBodyCount++;
                 }
             }
@@ -361,7 +376,10 @@ final class SceneBackdrop {
                 && Math.abs(lastBodyOffsetY - bodyOffsetY) < 0.5f
                 && lastDrawingTime == drawingTime && lastFrameTime == frameTime) {
             flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
-            target.drawRenderNode(sceneNode);
+            if (lastHadBody) {
+                everConsumedNodes.add(controlLn);
+                target.drawRenderNode(sceneNode);
+            }
             return lastHadBody;
         }
 
@@ -387,7 +405,8 @@ final class SceneBackdrop {
                 for (int i = 0, n = children.size(); i < n; i++) {
                     Object child = children.get(i);
                     if (child == null || child == ownBranch
-                            || consumerBranches.contains(child) || chromeSet.contains(child)) {
+                            || consumerBranches.contains(child) || chromeSet.contains(child)
+                            || containsConsumedDescendant(child)) {
                         continue;
                     }
                     everRecordedBranches.add(child);
@@ -414,7 +433,10 @@ final class SceneBackdrop {
         lastHadBody = drewBody;
         sceneValid = true;
         flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
-        target.drawRenderNode(sceneNode);
+        if (drewBody) {
+            everConsumedNodes.add(controlLn);
+            target.drawRenderNode(sceneNode);
+        }
         return drewBody;
     }
 
@@ -534,9 +556,33 @@ final class SceneBackdrop {
         return false;
     }
 
+    private boolean hasAncestorIn(Object node, Set<Object> targets) {
+        if (node == null || targets.isEmpty()) return false;
+        try {
+            Object cursor = node;
+            for (int depth = 0; depth < 256 && cursor != null; depth++) {
+                if (targets.contains(cursor)) return true;
+                cursor = parent.invoke(cursor);
+            }
+        } catch (Throwable ignored) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean containsConsumedDescendant(Object candidateChild) {
+        if (candidateChild == null || everConsumedNodes.isEmpty()) return false;
+        for (Object consumed : everConsumedNodes) {
+            if (consumed != null && isAncestorSafe(candidateChild, consumed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Object directChildUnder(Object container, Object descendant) throws Exception {
         Object cursor = descendant;
-        for (int depth = 0; depth < 48 && cursor != null; depth++) {
+        for (int depth = 0; depth < 256 && cursor != null; depth++) {
             Object p = parent.invoke(cursor);
             if (p == container) return cursor;
             cursor = p;
@@ -554,7 +600,7 @@ final class SceneBackdrop {
 
     private boolean isAncestor(Object candidateAncestor, Object node) throws Exception {
         Object cursor = node;
-        for (int depth = 0; depth < 48 && cursor != null; depth++) {
+        for (int depth = 0; depth < 256 && cursor != null; depth++) {
             if (cursor == candidateAncestor) return true;
             cursor = parent.invoke(cursor);
         }

@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Module settings, diagnostics, floating Liquid Glass bottom bar, and interactive optical sandbox. */
 public final class MainActivity extends Activity {
     private static final long TAB_DURATION = 320;
-    private static final String VERSION = "1.0.33-lg.3";
+    private static final String VERSION = "1.0.33-lg.4";
     private static final AtomicBoolean RESTARTING = new AtomicBoolean();
     private static final List<String> CONTROL_IDS = Arrays.asList(
             "enabled", "speed", "strength", "glass_enabled", "glass_blur", "glass_tint",

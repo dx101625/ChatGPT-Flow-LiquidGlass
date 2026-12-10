@@ -187,6 +187,8 @@ final class GlassHooks {
                         || "CodexRemoteFloatingTopChrome".equals(tag) || "CodexRemoteTopChromeLayout".equals(tag)
                         || "CodexRemoteProjectTopBar".equals(tag) || "CodexRemoteProjectTopBarContent".equals(tag)
                         || "CodexRemoteNewThreadTopBar".equals(tag) || "CodexRemoteNewThreadTopBarContent".equals(tag)
+                        || "ConversationEditingTopBar".equals(tag) || "EditingTopBar".equals(tag)
+                        || "ExploreEditingTopBar".equals(tag)
                         || "OpaqueTopAppBar".equals(tag)) {
                     flags |= CODEX_TOP_BAR;
                 }
@@ -823,7 +825,10 @@ final class GlassHooks {
         if (!any) return false;
         boolean moved = !Float.isNaN(lastScrollSignature) && Math.abs(sum - lastScrollSignature) > 0.25f;
         lastScrollSignature = sum;
-        if (moved && sceneBackdrop != null) sceneBackdrop.invalidateFrame();
+        if (moved) {
+            if (sceneBackdrop != null) sceneBackdrop.invalidateFrame();
+            windowBackdrop.invalidate();
+        }
         return moved;
     }
 

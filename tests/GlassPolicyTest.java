@@ -108,6 +108,7 @@ class GlassPolicyTest {
   ok(GlassPolicy.kind("ConversationSidebarContent")==GlassPolicy.MENU,"Sidebar content root");
   ok(GlassPolicy.kind("SidebarLayout")==GlassPolicy.NONE && GlassPolicy.kind("CollapsibleSidebarLayout")==GlassPolicy.NONE && GlassPolicy.kind("ConversationSidebarLayout")==GlassPolicy.NONE && GlassPolicy.kind("SidebarContentWithTabBar")==GlassPolicy.NONE && GlassPolicy.kind("SidebarContentWithEffects")==GlassPolicy.NONE && GlassPolicy.kind("ModalOverlayBackground")==GlassPolicy.NONE,"Outer sidebar/modal layout wrappers never hijack main/Codex content or top bar as MENU");
   ok(GlassPolicy.kind("CodexRemoteHomeTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteHomeTopBarContent")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteNewThreadTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteProjectTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteTopBarThreadPill")==GlassPolicy.PILL,"Codex top bar buttons and thread title pill retain dedicated Liquid Glass roles");
+  ok(GlassPolicy.kind("ConversationEditingTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("ConversationBannerInfoCard")==GlassPolicy.PILL,"Editing top bar and conversation info banner use Liquid Glass roles");
   ok(GlassPolicy.kind("SidebarFloatingNewChatButton")==GlassPolicy.MENU,"Floating new chat action");
   ok(GlassPolicy.kind("SidebarAccountButton")==GlassPolicy.MENU,"Sidebar account action");
   ok(GlassPolicy.kind("SidebarFooter")==GlassPolicy.MENU,"Sidebar footer");

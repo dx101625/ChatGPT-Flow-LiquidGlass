@@ -285,14 +285,16 @@ final class GlassRenderer {
                         p.rimStrength = 1.06f * rimScale;
                         p.innerShadow = 0.85f;
                     } else {
-                        // Floating + attachment menu, PopupMenuCard, top-right menu, ModelPickerSliderPopup & PopupWindow:
-                        // Apple crystal-clear Liquid Glass with live underlying text refraction & crisp low-cost lens blur.
-                        float baseOp = Math.min(0.48f, (dark ? 0.16f : 0.12f) * panelScale);
-                        int tintA = Palette.clamp(Math.round((dark ? 36 : 32) * panelScale), 12, 150);
+                        // Floating + attachment menu, PopupMenuCard, long-press context menu, ModelPicker & PopupWindow:
+                        // Apple Regular Liquid Glass with smooth frosted lens blur + soft veil so underlying chat text
+                        // melts into glowing color without clashing against menu labels.
+                        float scale = Math.max(0.92f, panelScale);
+                        float baseOp = Math.min(0.64f, (dark ? 0.36f : 0.34f) * scale);
+                        int tintA = Palette.clamp(Math.round((dark ? 112 : 124) * scale), 76, 178);
                         p.bevel = Math.min(shortSide * 0.34f, density * (10f + 8f * refScale));
                         p.refractAmount = density * 19.5f * refScale;
                         p.dispersion = 0.42f * dispScale;
-                        p.blurPx = density * (1.8f + baseOp * 5.0f);
+                        p.blurPx = density * (powerSave ? 6.5f : 8.5f);
                         p.materialOpacity = baseOp;
                         p.tint = (tintA << 24) | (dark ? 0x00161924 : 0x00fafcff);
                         p.rimStrength = 1.12f * rimScale;

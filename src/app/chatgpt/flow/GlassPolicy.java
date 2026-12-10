@@ -64,6 +64,8 @@ public final class GlassPolicy {
                 || tag.equals("ComposerChip") || tag.equals("ComposerChipImpl") || tag.equals("ComposerContextChip")
                 || tag.equals("ComposerAttachmentCard") || tag.equals("ComposerAttachmentCardImpl")
                 || tag.equals("ComposerEyebrowSurface") || tag.equals("ComposerEyebrowBanner")
+                || tag.equals("ConversationBannerInfoCard") || tag.equals("ConversationBannerCard")
+                || tag.equals("ConversationBannerOutlinedCard")
                 || tag.equals("ActionChip") || tag.equals("SystemHintChip") || tag.equals("SystemHintChipImpl")
                 || tag.equals("UpsellAssistChip");
     }

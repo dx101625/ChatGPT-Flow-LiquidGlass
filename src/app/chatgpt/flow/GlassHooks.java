@@ -31,6 +31,7 @@ final class GlassHooks {
     private static final int TAB_BAR_CONTENT = 1 << 14;
     private static final int CODEX_TOP_BAR = 1 << 15;
     private static final int CODEX_HOME_HOST = 1 << 16;
+    private static final int CODEX_HOST_SELECTOR = 1 << 17;
     private final FlowModule module;
     private final ClassLoader loader;
     private final ComposeSymbols symbols;
@@ -54,8 +55,10 @@ final class GlassHooks {
         final boolean inTabBarContent;
         final boolean inCodexTopBar;
         final boolean inCodexHome;
+        final boolean inCodexHostSelector;
         CachedKind(Object chain, int kind, boolean sidebar, boolean inSettings,
-                   boolean inTabBar, boolean inTabBarContent, boolean inCodexTopBar, boolean inCodexHome) {
+                   boolean inTabBar, boolean inTabBarContent, boolean inCodexTopBar,
+                   boolean inCodexHome, boolean inCodexHostSelector) {
             this.chain = chain;
             this.kind = kind;
             this.sidebar = sidebar;
@@ -64,6 +67,7 @@ final class GlassHooks {
             this.inTabBarContent = inTabBarContent;
             this.inCodexTopBar = inCodexTopBar;
             this.inCodexHome = inCodexHome;
+            this.inCodexHostSelector = inCodexHostSelector;
         }
     }
     private static final class CachedRadii {
@@ -107,6 +111,10 @@ final class GlassHooks {
     private long frameTime;
     private float selectorX = Float.NaN, selectorTilt;
     private long selectorMovedAt;
+    private WeakReference<Object> hostSelectorNodeRef = new WeakReference<>(null);
+    private WeakReference<Object> sidebarNodeRef = new WeakReference<>(null);
+    private WeakReference<Object> sidebarCoordRef = new WeakReference<>(null);
+    private float sidebarSurfaceWidth;
     private final Map<PopupWindow,NativePopup> popups=new WeakHashMap<>();
 
     private static final class NativePopup {
@@ -131,6 +139,7 @@ final class GlassHooks {
         boolean inTabBarContent;
         boolean inCodexTopBar;
         boolean inCodexHome;
+        boolean inCodexHostSelector;
         Context previous;
         RectF injected;
         RectF composerPainted;
@@ -196,6 +205,9 @@ final class GlassHooks {
                         || "RemoteNativeHome".equals(tag) || "CodexHomeRouteScreen".equals(tag)
                         || "CodexRemoteProjectThreadsScreen".equals(tag)) {
                     flags |= CODEX_HOME_HOST;
+                }
+                if ("CodexRemoteHomeHostSelector".equals(tag)) {
+                    flags |= CODEX_HOST_SELECTOR;
                 }
                 if (GlassPolicy.settingsTag(tag)) {
                     flags |= SETTINGS_HOST;
@@ -324,11 +336,70 @@ final class GlassHooks {
                                     c.kind=prevKind;
                                 }
                             }
-                        }else if((m.equals(rectangle) || (m.equals(round) && rx<=2f*density && ry<=2f*density))
+                        }
+                        if(!handled && (m.equals(rectangle) || (m.equals(round) && rx<=2f*density && ry<=2f*density))
                                 && isCodexTopBarBackdrop(c,rect,p,density)){
-                            // Suppress Codex top bar opaque #F9F9F9 header backdrop so Flow spans seamlessly from y=0.
+                            // Suppress opaque top-bar header backdrops (Codex / ConversationEditingTopBar / etc.)
+                            // so Flow spans seamlessly from y=0. Must stay outside the MainTabBarHost else-if chain
+                            // because MainTabBarHost wraps the whole screen and its <=120dp branch would otherwise
+                            // shadow top bars such as the 116dp ConversationEditingTopBar.
                             track(c.node);
                             handled=true;
+                        }
+                        if(!handled && m.equals(round) && c.inCodexHostSelector && isSolidFill(p)
+                                && rect.width()>=44f*density && rect.width()<=Math.max(360f*density,c.width*0.96f)
+                                && rect.height()>=28f*density && rect.height()<=60f*density
+                                && rx>=12f*density){
+                            // CodexRemoteHomeHostSelector sliding selection capsule (全部 / Cloud / Host):
+                            // render as a crystal Liquid Glass selector pill with live tilt/refraction when switching.
+                            int color=p.getColor();
+                            int a=color>>>24;
+                            int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;
+                            boolean dark=Palette.isDark(base);
+                            boolean isIconTint=(!dark && r<40 && g<40 && b<40) || (dark && r>220 && g>220 && b>220);
+                            if(a>=120 && !isIconTint){
+                                track(c.node);
+                                hostSelectorNodeRef=new WeakReference<>(c.node);
+                                ensureBackdrop(c);
+                                locate(c);
+                                long now=SystemClock.uptimeMillis();
+                                TabBarDragState hostDrag=module.hostSelectorDrag();
+                                hostDrag.updateDockBounds(originX+c.x,originY+c.y,originX+c.x+c.width,originY+c.y+c.height);
+                                float nativeScreenCx=originX+c.x+rect.centerX();
+                                float nativeScreenCy=originY+c.y+rect.centerY();
+                                hostDrag.observeNativePill(nativeScreenCx,nativeScreenCy,rect.width(),rect.height(),density,now);
+                                if(ready(GlassPolicy.SELECTED_TAB)){
+                                    float morph=hostDrag.liquidMorph(now);
+                                    RectF targetRect=rect;
+                                    float targetRx=rx,targetRy=ry;
+                                    if(morph>0.02f && module.liquidGlassConfigured()){
+                                        float dropletScreenCx=hostDrag.currentDropletScreenX(nativeScreenCx,now);
+                                        float dropletW=hostDrag.currentDropletWidth(rect.width(),density,now);
+                                        float localCx=dropletScreenCx-originX-c.x;
+                                        float localCy=rect.centerY();
+                                        float halfW=dropletW*0.5f*(1f+0.08f*morph);
+                                        float halfH=rect.height()*0.5f*(1f+0.11f*morph);
+                                        float maxHalfH=Math.max(rect.height()*0.5f,c.height*0.5f-1.5f*density);
+                                        if(halfH>maxHalfH)halfH=maxHalfH;
+                                        float padX=2f*density;
+                                        if(c.width>padX*2f+8f*density){
+                                            if(halfW*2f>c.width-padX*2f)halfW=(c.width-padX*2f)*0.5f;
+                                            if(localCx-halfW<padX)localCx=padX+halfW;
+                                            if(localCx+halfW>c.width-padX)localCx=c.width-padX-halfW;
+                                        }
+                                        targetRect=new RectF(localCx-halfW,localCy-halfH,localCx+halfW,localCy+halfH);
+                                        targetRx=halfH;
+                                        targetRy=halfH;
+                                    }
+                                    int prevKind=c.kind;
+                                    c.kind=GlassPolicy.SELECTED_TAB;
+                                    try{
+                                        handled=drawSurface(c,(Canvas)nativeCanvas.get(chain.getThisObject()),targetRect,targetRx,targetRy,color,true);
+                                    }finally{
+                                        c.kind=prevKind;
+                                    }
+                                }
+                            }
                         }
                         if(!handled && !c.inTabBarContent && isSolidFill(p)){
                             int effectiveKind=kind;
@@ -419,6 +490,9 @@ final class GlassHooks {
                             Object params=drawParams.get(scopeDraw.get(scope));long size=paramsSize.getLong(params);
                             float w=hi(size),h=lo(size),d=module.glassDensity();
                             if(GlassPolicy.sidebarSurface(w,h,d)){
+                                sidebarNodeRef=new WeakReference<>(node);
+                                sidebarCoordRef=new WeakReference<>(c.coordinator);
+                                sidebarSurfaceWidth=w;
                                 locate(c);RectF rect=new RectF(0,0,w,h);
                                 Canvas canvas=canvas(scope);
                                 if(!alreadyInjected(c,rect) && drawSurface(c,canvas,rect,0,0,Palette.isDark(base)?0xff212121:0xffffffff,false))
@@ -1144,6 +1218,7 @@ final class GlassHooks {
             c.kind=cached.kind;c.sidebar=cached.sidebar;c.inSettings=cached.inSettings;
             c.inTabBar=cached.inTabBar;c.inTabBarContent=cached.inTabBarContent;
             c.inCodexTopBar=cached.inCodexTopBar;c.inCodexHome=cached.inCodexHome;
+            c.inCodexHostSelector=cached.inCodexHostSelector;
             return cached.kind;
         }
         Object cursor=node;int kind=GlassPolicy.NONE, ancestry=0;
@@ -1166,8 +1241,9 @@ final class GlassHooks {
         boolean inTabBarContent = (ancestry & TAB_BAR_CONTENT) != 0;
         boolean inCodexTopBar = (ancestry & CODEX_TOP_BAR) != 0;
         boolean inCodexHome = (ancestry & CODEX_HOME_HOST) != 0;
-        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome));
-        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;
+        boolean inCodexHostSelector = (ancestry & CODEX_HOST_SELECTOR) != 0;
+        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome,inCodexHostSelector));
+        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;c.inCodexHostSelector=inCodexHostSelector;
         return kind;
     }
     private float[] screenPosition(Object coordinator)throws Exception{
@@ -1268,6 +1344,11 @@ final class GlassHooks {
                 float morph = tabDrag.liquidMorph(time);
                 if (morph > press) press = morph;
                 tilt = Math.max(-1f, Math.min(1f, tilt + tabDrag.currentTilt(time)));
+            } else if (c.inCodexHostSelector) {
+                TabBarDragState hostDrag = module.hostSelectorDrag();
+                float morph = hostDrag.liquidMorph(time);
+                if (morph > press) press = morph;
+                tilt = Math.max(-1f, Math.min(1f, tilt + hostDrag.currentTilt(time)));
             } else {
                 float x = c.x + rect.centerX();
                 float delta = x - selectorX;
@@ -1453,6 +1534,23 @@ final class GlassHooks {
             try{invalidate.invoke(null,node);}catch(Throwable error){it.remove();}
         }
     }
+    boolean hostSelectorInteractive(){
+        Object node=hostSelectorNodeRef.get();
+        if(node==null || !module.glassNodeAttached(node))return false;
+        for(NativePopup popup:popups.values()){
+            PopupWindow w=popup.window.get();
+            if(w!=null && w.isShowing())return false;
+        }
+        Object sbNode=sidebarNodeRef.get();
+        Object sbCoord=sidebarCoordRef.get();
+        if(sbNode!=null && sbCoord!=null && module.glassNodeAttached(sbNode) && sidebarSurfaceWidth>0f){
+            try{
+                float[] pos=screenPosition(sbCoord);
+                if(pos[0]+sidebarSurfaceWidth>24f)return false;
+            }catch(Throwable ignored){}
+        }
+        return true;
+    }
     boolean hasActiveSurfaces(){
         if(backdrop==null)return false;
         for(NativePopup popup:popups.values()){PopupWindow w=popup.window.get();if(w!=null && w.isShowing())return true;}
@@ -1493,6 +1591,10 @@ final class GlassHooks {
     void destroyed(){
         restoreComposerShadowColors();
         clearComposerBackdrop();
+        hostSelectorNodeRef.clear();
+        sidebarNodeRef.clear();
+        sidebarCoordRef.clear();
+        sidebarSurfaceWidth=0f;
         composerLenses.clear();
         panelLenses.clear();
         scrollStates.clear();

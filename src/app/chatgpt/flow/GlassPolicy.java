@@ -60,6 +60,7 @@ public final class GlassPolicy {
                 || tag.equals("ConversationComposerPill") || tag.equals("ConversationImageActionPill")
                 || tag.equals("ConversationTopBarPill") || tag.equals("ConversationTopBarUpgradePill")
                 || tag.equals("CodexRemoteTopBarThreadPill") || tag.equals("CodexRemoteTopBarThreadPillContent")
+                || tag.equals("CodexRemoteHostChip")
                 || tag.equals("ViewModePill") || tag.equals("TppNuxModePill")
                 || tag.equals("ComposerChip") || tag.equals("ComposerChipImpl") || tag.equals("ComposerContextChip")
                 || tag.equals("ComposerAttachmentCard") || tag.equals("ComposerAttachmentCardImpl")
@@ -253,12 +254,13 @@ public final class GlassPolicy {
         if (a < 20) return false;
         if (kind == MODE_TRACK) return a >= 160 && modeTrack(kind, width, height, density);
         if (menu && a < 160) return false;
-        if (kind == PILL && a < 24) return false;
+        if (kind == PILL && a < 20) return false;
         int r = (color >>> 16) & 255, g = (color >>> 8) & 255, b = color & 255;
         if (kind == SELECTED_TAB && a >= 160) return true;
         // A tagged, full-size panel or search bar is a backdrop even when near-black or near-white.
         if ((kind == INPUT && width >= 140 * density && height >= 40 * density
-                || kind == PILL && width >= 120 * density && height >= 34 * density && a >= 28
+                || kind == PILL && (width >= 120 * density && height >= 34 * density && a >= 28
+                        || width >= 44 * density && height >= 26 * density && a >= 20 && a <= 160)
                 || menu && (width >= 140 * density && height >= 36 * density || width >= 120 * density && height >= 72 * density))
                 && (kind == PILL || a >= 160)) return true;
         // Black vectors in light mode, and white vectors in dark mode, retain their paints.

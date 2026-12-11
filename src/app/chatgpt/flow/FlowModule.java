@@ -40,6 +40,7 @@ public final class FlowModule extends XposedModule {
     private final RenderSession renderSession=new RenderSession();
     private final GlassPress glassPress = new GlassPress();
     private final TabBarDragState tabBarDrag = new TabBarDragState();
+    private final TabBarDragState hostSelectorDrag = new TabBarDragState(true);
     private final GravityTilt gravityTilt = new GravityTilt();
     private long animationTime=SystemClock.uptimeMillis();
     private long lastFlowFrameMs;
@@ -168,8 +169,14 @@ public final class FlowModule extends XposedModule {
                     if (ValueAnimator.areAnimatorsEnabled()) {
                         glassPress.observe(event, now);
                     }
-                    int tabDragResult = tabBarDrag.observeTouch(event, glassDensity(), now);
-                    if (tabDragResult == 1) {
+                    TabBarDragState activeDrag = tabBarDrag;
+                    int dragResult = tabBarDrag.observeTouch(event, glassDensity(), now);
+                    if (dragResult == 0 && (hostSelectorDrag.isPressedOrDragging()
+                            || (glass != null && glass.hostSelectorInteractive()))) {
+                        activeDrag = hostSelectorDrag;
+                        dragResult = hostSelectorDrag.observeTouch(event, glassDensity(), now);
+                    }
+                    if (dragResult == 1) {
                         MotionEvent cancel = MotionEvent.obtain(event);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         try {
@@ -180,14 +187,14 @@ public final class FlowModule extends XposedModule {
                         schedule();
                         return Boolean.TRUE;
                     }
-                    if (tabDragResult == 2) {
+                    if (dragResult == 2) {
                         schedule();
                         return Boolean.TRUE;
                     }
-                    if (tabDragResult == 3) {
+                    if (dragResult == 3) {
                         final Activity targetActivity = (Activity) chain.getThisObject();
-                        final float tapRawX = tabBarDrag.pendingTapX();
-                        final float tapRawY = tabBarDrag.pendingTapY();
+                        final float tapRawX = activeDrag.pendingTapX();
+                        final float tapRawY = activeDrag.pendingTapY();
                         schedule();
                         handler.post(() -> synthesizeTabTap(targetActivity, tapRawX, tapRawY));
                         return Boolean.TRUE;
@@ -217,12 +224,14 @@ public final class FlowModule extends XposedModule {
         MotionEvent down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, wx, wy, 0);
         MotionEvent up = MotionEvent.obtain(t, t + 16L, MotionEvent.ACTION_UP, wx, wy, 0);
         tabBarDrag.setSynthesizing(true);
+        hostSelectorDrag.setSynthesizing(true);
         try {
             target.dispatchTouchEvent(down);
             target.dispatchTouchEvent(up);
         } catch (Throwable ignored) {
         } finally {
             tabBarDrag.setSynthesizing(false);
+            hostSelectorDrag.setSynthesizing(false);
             down.recycle();
             up.recycle();
         }
@@ -273,6 +282,7 @@ public final class FlowModule extends XposedModule {
     private void pauseRendering(){
         glassPress.reset();
         tabBarDrag.reset();
+        hostSelectorDrag.reset();
         gravityTilt.stop();
         scrollWatchUntil = 0;
         renderSession.pause();
@@ -529,7 +539,8 @@ public final class FlowModule extends XposedModule {
     private void schedule() {
         long now = SystemClock.uptimeMillis();
         boolean interactive = liquidGlassConfigured()
-                && (glassPress.animating(now) || tabBarDrag.animating(now) || now < scrollWatchUntil || gravityTilt.animating(now));
+                && (glassPress.animating(now) || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
+                        || now < scrollWatchUntil || gravityTilt.animating(now));
         boolean fullRate = highRefreshRate && (enabled && strength > 0 || liquidGlassConfigured())
                 || (interactive && !performanceMode);
         boolean pacedInteractive = interactive && performanceMode && !highRefreshRate;
@@ -554,7 +565,8 @@ public final class FlowModule extends XposedModule {
                 scrollWatchUntil = Math.max(scrollWatchUntil, now + 240);
             }
             boolean interactive = liquidGlassConfigured()
-                    && (glassPress.animating(now) || tabBarDrag.animating(now) || now < scrollWatchUntil || gravityTilt.animating(now));
+                    && (glassPress.animating(now) || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
+                            || now < scrollWatchUntil || gravityTilt.animating(now));
             boolean fullRate = highRefreshRate && (enabled && strength > 0 || liquidGlassConfigured())
                     || (interactive && !performanceMode);
             boolean pacedInteractive = interactive && performanceMode && !highRefreshRate;
@@ -653,6 +665,7 @@ public final class FlowModule extends XposedModule {
                 if (!liquidGlassEnabled) {
                     glassPress.reset();
                     tabBarDrag.reset();
+                    hostSelectorDrag.reset();
                     gravityTilt.stop();
                 }
                 int blur=cursor.getColumnIndex("glass_blur");
@@ -699,6 +712,7 @@ public final class FlowModule extends XposedModule {
     boolean glassConfigured() { return frostedConfigured() || liquidGlassConfigured(); }
     GlassPress glassPress() { return glassPress; }
     TabBarDragState tabBarDrag() { return tabBarDrag; }
+    TabBarDragState hostSelectorDrag() { return hostSelectorDrag; }
     GravityTilt gravityTilt() { return gravityTilt; }
     boolean performanceMode() { return performanceMode; }
     boolean footerFrostedConfigured(){return renderSession.visualsAllowed(enabled,footerFrosted,versionOk);}

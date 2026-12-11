@@ -136,6 +136,7 @@ final class SceneBackdrop {
             int kind = GlassPolicy.kind(tag);
             if (kind != GlassPolicy.NONE) return true;
             return tag.contains("TopBar") || tag.contains("BottomArea") || tag.contains("BottomBar")
+                    || tag.equals("CodexRemoteHomeHostSelector")
                     || tag.equals("Composer") || tag.contains("NavigationBar")
                     || tag.equals("MainTabBar") || tag.equals("MainTabBarContent")
                     || (tag.startsWith("Sidebar")

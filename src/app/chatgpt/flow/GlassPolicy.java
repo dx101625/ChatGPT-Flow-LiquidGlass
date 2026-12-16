@@ -21,7 +21,7 @@ public final class GlassPolicy {
         if (tag.equals("WorkModeToggle") || tag.equals("TopBarPill") || tag.equals("PillSelector")) return SWITCH;
         if (inputTag(tag)) return INPUT;
         if (buttonTag(tag)) return BUTTON;
-        if (tag.endsWith("SettingsScreen") || tag.endsWith("SettingsContent")) return SETTINGS_CARD;
+        if (tag.equals("YouItemCard") || tag.endsWith("SettingsScreen") || tag.endsWith("SettingsContent")) return SETTINGS_CARD;
         return NONE;
     }
 
@@ -46,6 +46,7 @@ public final class GlassPolicy {
                 || tag.equals("ConversationComposer") || tag.equals("ChatComposer")
                 || tag.equals("MainComposer") || tag.equals("WorkComposer") || tag.equals("CalpicoComposer")
                 || tag.equals("ComposerInputPanel") || tag.equals("ComposerInputPanelHost")
+                || tag.equals("ImagesComposerPanel")
                 || tag.equals("VoiceNoteComposerPanel") || tag.equals("VoiceNoteComposerPanelImpl")
                 || tag.equals("WritingBlockFollowUpComposer") || tag.equals("WritingBlockMagicEditComposer")
                 || tag.equals("ThemePreviewComposer")
@@ -55,6 +56,7 @@ public final class GlassPolicy {
     public static boolean pillTag(String tag) {
         return tag.equals("ConversationSearchBar") || tag.equals("ConversationSearchPill")
                 || tag.equals("SettingsSearchBar") || tag.equals("BottomSearchBar")
+                || tag.equals("BottomSearchBarLayout") || tag.equals("DirectorySearchEntry")
                 || tag.equals("SuggestionPill") || tag.equals("BusinessProfileStarterPill")
                 || tag.equals("TaskPill") || tag.equals("AutomationTaskPill") || tag.equals("AutomationTaskPillImpl")
                 || tag.equals("ConversationComposerPill") || tag.equals("ConversationImageActionPill")
@@ -77,8 +79,11 @@ public final class GlassPolicy {
                 || tag.equals("ConversationTopBarAction") || tag.equals("ConversationShareButton")
                 || tag.equals("TopShareButton") || tag.equals("ConversationTitleMenuButton")
                 || tag.equals("MainScreenTopBar") || tag.equals("TabTopBar") || tag.equals("TopBar")
+                || tag.equals("TopAppBar") || tag.equals("DirectoryTopBar")
                 || tag.equals("AllChatsTopBar") || tag.equals("ConversationEditingTopBar")
+                || tag.equals("ExploreTopBar") || tag.equals("SimpleDotControl")
                 || tag.equals("ActivityDetailTopBar") || tag.equals("BusinessDetailsTopBar")
+                || tag.equals("SecurityDetailTopBar")
                 || tag.equals("SkillsDetailsTopBar") || tag.equals("WritingBlockEditTopBar")
                 || tag.equals("CalpicoAnswerExpansionTopBar")
                 || tag.equals("CodexRemoteHomeTopBar") || tag.equals("CodexRemoteHomeTopBarContent")
@@ -94,7 +99,8 @@ public final class GlassPolicy {
                 || tag.equals("SearchJumpButton")
                 || tag.equals("SidebarMenuIcon") || tag.equals("SidebarLogoButton")
                 || tag.equals("MainTabSidebarMenuButton") || tag.equals("VoiceModeSidebarMenuButton")
-                || tag.equals("VoiceModeTopAppBarMicButton") || tag.equals("VoiceCameraControlButton")
+                || tag.equals("VoiceModeTopAppBarMicButton") || tag.equals("VoiceModeTopAppBarVideoButton")
+                || tag.equals("VoiceCameraControlButton")
                 || tag.equals("VoiceFilledIconButton") || tag.equals("VoiceActionMicButton")
                 || tag.equals("SwitchCameraButton") || tag.equals("TorchButton")
                 || tag.equals("ConversationImageShopIconButton") || tag.equals("BrowserViewerIconButton")
@@ -153,10 +159,16 @@ public final class GlassPolicy {
      * underlying refraction on top-bar buttons, pills, floating menus, and the bottom tab bar.
      */
     public static boolean includeSceneBody(int role, boolean sidebarDrawer, boolean inSettings, boolean compactMenuControl) {
+        return includeSceneBody(role, sidebarDrawer, inSettings, compactMenuControl, false);
+    }
+
+    public static boolean includeSceneBody(int role, boolean sidebarDrawer, boolean inSettings,
+                                           boolean compactMenuControl, boolean pureFlowTopChrome) {
         return role != INPUT
                 && !sidebarDrawer
                 && role != SETTINGS_CARD
                 && !(inSettings && role != PILL)
+                && !(pureFlowTopChrome && (role == BUTTON || role == PILL || role == SWITCH || role == VOICE))
                 && !compactMenuControl;
     }
 
@@ -201,7 +213,9 @@ public final class GlassPolicy {
     }
 
     public static boolean inject(String tag) {
-        return "FlowSidebarMaterialSurface".equals(tag) || "MainTabBarContent".equals(tag);
+        return "FlowSidebarMaterialSurface".equals(tag)
+                || "MainTabBarContent".equals(tag)
+                || "MainTabBarLayout".equals(tag);
     }
 
     public static boolean suppressBoundaryFade(int kind, boolean insideChatRoot) {

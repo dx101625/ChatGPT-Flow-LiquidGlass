@@ -76,6 +76,7 @@ public final class FlowModule extends XposedModule {
     private final java.util.Map<Class<?>, Field> canvasFields = new java.util.HashMap<>();
     private final java.util.Map<Class<?>, Field> tagFields = new java.util.HashMap<>();
     private final java.util.Map<Object, DrawCallback> callbacks = new java.util.WeakHashMap<>();
+    private final FlowRenderer dotFlowRenderer = new FlowRenderer();
 
     private static final class Node {
         final WeakReference<Object> ref;
@@ -124,10 +125,16 @@ public final class FlowModule extends XposedModule {
                 catch (Throwable error) { logOnce("Cannot attach conversation background", error); }
                 return args == null ? chain.proceed() : chain.proceed(args);
             });
-            // Prevent an already compiled conversation caller from bypassing the hooked scaffold.
+            // Prevent an already compiled conversation or BaseScaffold caller from bypassing the hooked scaffold.
             String callerName = symbols.methodName("mut", "f");
             for (Method m : symbols.methodOwner("mut", "f").getDeclaredMethods()) {
                 if (m.getName().equals(callerName)) deoptimize(m);
+            }
+            if (symbols.hasAlias("base_scaffold", "b")) {
+                String baseScaffoldName = symbols.methodName("base_scaffold", "b");
+                for (Method m : symbols.methodOwner("base_scaffold", "b").getDeclaredMethods()) {
+                    if (m.getName().equals(baseScaffoldName)) deoptimize(m);
+                }
             }
             installImeScrimHooks(modifier);
             try { glass=new GlassHooks(this,loader,symbols); }
@@ -316,6 +323,7 @@ public final class FlowModule extends XposedModule {
     }
 
     private void installImeScrimHooks(Class<?> modifier) {
+        if (symbols.build >= 2634224 && !symbols.hasAlias("qod1", "f")) return;
         try {
             Class<?> composer = symbols.type("a1q");
             boolean sharedGradient = symbols.usesSharedGradient();
@@ -439,8 +447,9 @@ public final class FlowModule extends XposedModule {
         if (!versionOk || !Boolean.TRUE.equals(fold.invoke(chain.getArg(0), Boolean.FALSE, foldCallback))) return null;
         int defaults = (Integer) chain.getArg(12);
         long color = (Long) chain.getArg(5);
-        boolean useDefaultColor = (defaults & 32) != 0;
-        // Accept explicit sRGB containerColor or default theme containerColor (used by Codex BaseScaffold).
+        // BaseScaffold (Lq0a;.b) forwards Color.Unspecified (16L, color-space bits == 16) with defaults == 0
+        // whenever containerColor is defaulted; accept it alongside defaults & 32 and explicit sRGB.
+        boolean useDefaultColor = (defaults & 32) != 0 || color == 16L;
         if (!useDefaultColor && (color & 63L) != 0) return null;
         Object original = chain.getArg(0);
         DrawCallback callback = callbacks.get(original);
@@ -483,10 +492,53 @@ public final class FlowModule extends XposedModule {
             tagFields.put(element.getClass(), f);
         }
         Object tag = f.get(element);
+        return isFlowScreenTag(tag);
+    }
+    static boolean isFlowScreenTag(Object tag) {
         return CHAT_TAG.equals(tag)
                 || "CodexRemoteHomeScaffoldContent".equals(tag)
                 || "CodexRemoteOpenedThreadSurface".equals(tag)
-                || "CodexRemotePromptComposerContent".equals(tag);
+                || "CodexRemotePromptComposerContent".equals(tag)
+                || "CodexOnlyScreen".equals(tag)
+                || "YouScreen".equals(tag)
+                || "DiscoveryHubScreen".equals(tag)
+                || "SkybridgeLauncherScreen".equals(tag)
+                || "SpacesScaffold".equals(tag)
+                || "LibraryBrowserScreen".equals(tag)
+                || "ImagesTabScreen".equals(tag)
+                || "ProjectListScreenContent".equals(tag)
+                || "PluginsDirectoryRootScaffold".equals(tag)
+                || "SkillsDirectoryHomeScreen".equals(tag)
+                || "SitesHomeContent".equals(tag)
+                || "RedesignedScheduledAutomationsContent".equals(tag)
+                || "LegacyScheduledAutomationsContent".equals(tag)
+                || "DotsCustomizeContent".equals(tag)
+                || "MemoryCustomInstructionsScreenContent".equals(tag)
+                || "DotsBrainContent".equals(tag)
+                || "DotsScheduledContent".equals(tag)
+                || "CalpicoRoomAppShell".equals(tag)
+                || "CalpicoAppSidebarContainer".equals(tag)
+                || "CalpicoRoomScreen".equals(tag)
+                || "CalpicoRoomScreenContent".equals(tag)
+                || "CalpicoConnectedRoom".equals(tag)
+                || "BrainRoomBackdrop".equals(tag)
+                || "DotsBehaviorContent".equals(tag)
+                || "DotsComputerScreenContent".equals(tag)
+                || "DotsConnectionsContent".equals(tag)
+                || "DotsDevicesContent".equals(tag)
+                || "DotsLocationContent".equals(tag)
+                || "DotActivityDetailContent".equals(tag)
+                || "AllChatsScreenContent".equals(tag);
+    }
+    void drawFlowSurface(Canvas canvas, float width, float height, int backgroundColor, Object node) {
+        if (canvas == null || width <= 0f || height <= 0f) return;
+        int baseColor = (backgroundColor >>> 24) == 255 ? backgroundColor : latestChatBase;
+        long time = animationTime;
+        dotFlowRenderer.drawAt(canvas, width, height, baseColor, backgroundColor, enabled && versionOk, speed, strength, time);
+        latestChatBase = baseColor;
+        trackNode(node);
+        if (glass != null) glass.backdrop(dotFlowRenderer, width, height, baseColor, node, time);
+        if (imeCompat && imeVisible && !imeWindow.isActive()) requestImeUpdate();
     }
     private static Object objectMethod(Object proxy, Method method, Object[] args) {
         if (method.getName().equals("equals")) return proxy == args[0];

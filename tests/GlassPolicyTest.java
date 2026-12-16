@@ -30,7 +30,7 @@ class GlassPolicyTest {
   ComposerOptics prism = new ComposerOptics(96,96,95,92);
   ok(pureCrystal.dispersionScale()==0f && prism.dispersionScale()>1f,"4D dispersion slider supports zero-rainbow crystal and high prism");
   ok(prism.highlightScale()>pureCrystal.highlightScale() && prism.refractionScale()>pureCrystal.refractionScale(),"4D highlight and refraction scales follow sliders");
-  ok(ComposeSymbols.isSupportedBuild(2633521) && ComposeSymbols.isSupportedBuild(2632815) && ComposeSymbols.isSupportedBuild(2630709) && !ComposeSymbols.isSupportedBuild(2699999),"Strict build whitelist validation");
+  ok(ComposeSymbols.isSupportedBuild(2634224) && ComposeSymbols.isSupportedBuild(2633521) && ComposeSymbols.isSupportedBuild(2632815) && ComposeSymbols.isSupportedBuild(2630709) && !ComposeSymbols.isSupportedBuild(2699999),"Strict build whitelist validation");
   ComposerOptics normal = new ComposerOptics(55,65);
   ComposerOptics clearer = new ComposerOptics(80,65);
   ComposerOptics stronger = new ComposerOptics(55,90);
@@ -103,6 +103,7 @@ class GlassPolicyTest {
   ok(!GlassPolicy.includeSceneBody(GlassPolicy.INPUT,false,false,false),"Composer uses pure Flow liquid glass so chat text never bleeds behind typed text");
   ok(GlassPolicy.includeSceneBody(GlassPolicy.BUTTON,false,false,false) && GlassPolicy.includeSceneBody(GlassPolicy.PILL,false,false,false) && GlassPolicy.includeSceneBody(GlassPolicy.COMPOSER_MENU,false,false,false) && GlassPolicy.includeSceneBody(GlassPolicy.TAB_BAR,false,false,false),"Top bar buttons, pills, floating menus, and bottom tab bar preserve live underlying scene refraction");
   ok(!GlassPolicy.includeSceneBody(GlassPolicy.MENU,true,false,false) && !GlassPolicy.includeSceneBody(GlassPolicy.SETTINGS_CARD,false,true,false) && !GlassPolicy.includeSceneBody(GlassPolicy.MENU,false,false,true),"Sidebar drawer, settings cards, and compact sheet buttons stay pure Flow");
+  ok(!GlassPolicy.includeSceneBody(GlassPolicy.BUTTON,false,false,false,true) && !GlassPolicy.includeSceneBody(GlassPolicy.PILL,false,false,false,true) && GlassPolicy.includeSceneBody(GlassPolicy.TAB_BAR,false,false,false,true),"Dot room top buttons and name pill stay pure Flow without refracting underlying chat text while bottom tab bar retains live refraction");
   ok(GlassPolicy.kind("ConversationSidebar")==GlassPolicy.MENU,"Sidebar panel");
   ok(GlassPolicy.kind("FlowSidebarMaterialSurface")==GlassPolicy.MENU,"Sidebar shaped background modifier");
   ok(GlassPolicy.kind("ConversationSidebarContent")==GlassPolicy.MENU,"Sidebar content root");
@@ -110,6 +111,10 @@ class GlassPolicyTest {
   ok(GlassPolicy.kind("CodexRemoteHomeTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteHomeTopBarContent")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteNewThreadTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteProjectTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("CodexRemoteTopBarThreadPill")==GlassPolicy.PILL && GlassPolicy.kind("CodexRemoteHostChip")==GlassPolicy.PILL,"Codex top bar buttons, thread title pill, and host filter chips retain dedicated Liquid Glass roles");
   ok(fill(GlassPolicy.PILL,64,38,64,38,0x14000000) && fill(GlassPolicy.PILL,96,38,96,38,0xffe8e8e8),"Compact translucent and solid host filter chips use Liquid Glass");
   ok(GlassPolicy.kind("ConversationEditingTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("ConversationBannerInfoCard")==GlassPolicy.PILL,"Editing top bar and conversation info banner use Liquid Glass roles");
+  ok(GlassPolicy.inject("MainTabBarContent") && GlassPolicy.inject("MainTabBarLayout") && GlassPolicy.kind("ImagesComposerPanel")==GlassPolicy.INPUT && GlassPolicy.kind("SecurityDetailTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("VoiceModeTopAppBarVideoButton")==GlassPolicy.BUTTON,"ChatGPT 342 MainTabBarLayout and new UI tags map to Liquid Glass roles");
+  ok(GlassPolicy.kind("ExploreBar")==GlassPolicy.NONE && GlassPolicy.kind("DirectorySearchEntry")==GlassPolicy.PILL && GlassPolicy.kind("BottomSearchBarLayout")==GlassPolicy.PILL && GlassPolicy.kind("TopAppBar")==GlassPolicy.BUTTON && GlassPolicy.kind("DirectoryTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("ExploreTopBar")==GlassPolicy.BUTTON && GlassPolicy.kind("SimpleDotControl")==GlassPolicy.BUTTON,"More/You and Directory top bars and bottom search bars map to dedicated Liquid Glass roles");
+  ok(fill(GlassPolicy.BUTTON,48,48,48,48,0xffffffff) && !fill(GlassPolicy.BUTTON,412,64,412,64,0xffffffff) && GlassPolicy.liquidShadowSurface(GlassPolicy.BUTTON,48,48,1) && !GlassPolicy.liquidShadowSurface(GlassPolicy.BUTTON,412,64,1),"TopAppBar only targets floating circular/pill buttons and never full-width bar containers");
+  ok(GlassPolicy.kind("YouItemCard")==GlassPolicy.SETTINGS_CARD && GlassPolicy.kind("ExploreTile")==GlassPolicy.NONE && fill(GlassPolicy.SETTINGS_CARD,184,104,184,104,0xffffffff) && GlassPolicy.eligible(GlassPolicy.SETTINGS_CARD,184,104,184,104,1,0xff1e2028,true) && GlassPolicy.panelPathEligible(GlassPolicy.SETTINGS_CARD,184,104,184,104,1,0xffffffff,false) && GlassPolicy.liquidShadowSurface(GlassPolicy.SETTINGS_CARD,184,104,1) && !fill(GlassPolicy.SETTINGS_CARD,24,24,184,104,0xff44aaff),"YouItemCard uses pure-Flow SETTINGS_CARD glass while leaving inner colorful icons untouched");
   ok(GlassPolicy.kind("SidebarFloatingNewChatButton")==GlassPolicy.MENU,"Floating new chat action");
   ok(GlassPolicy.kind("SidebarAccountButton")==GlassPolicy.MENU,"Sidebar account action");
   ok(GlassPolicy.kind("SidebarFooter")==GlassPolicy.MENU,"Sidebar footer");

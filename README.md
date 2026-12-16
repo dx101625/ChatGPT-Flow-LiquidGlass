@@ -12,7 +12,7 @@
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases/latest">
     <img src="https://img.shields.io/github/v/release/dx101625/ChatGPT-Flow-LiquidGlass?style=for-the-badge&color=6366f1&label=Release" alt="Latest Release" />
   </a>
-  <img src="https://img.shields.io/badge/ChatGPT-1.2026.335%20(2633521)-10a37f?style=for-the-badge&logo=openai&logoColor=white" alt="ChatGPT Version" />
+  <img src="https://img.shields.io/badge/ChatGPT-1.2026.342%20(2634224)-10a37f?style=for-the-badge&logo=openai&logoColor=white" alt="ChatGPT Version" />
   <img src="https://img.shields.io/badge/Android-12L%2B%20%7C%20AGSL%2013%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Android 12L+" />
   <img src="https://img.shields.io/badge/LSPosed-API%20102-8b5cf6?style=for-the-badge" alt="LSPosed API 102" />
   <a href="LICENSE">
@@ -51,7 +51,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>🌊 全屏无缝动态流光</h3>
-      覆盖主聊天页、侧边栏、设置页及 <strong>Codex 主页 / 对话</strong>，彻底消除顶栏与底栏白块隔断；支持自定义流动速度与色彩强度，深浅色主题自适应。
+      覆盖主聊天页、<strong>Dots 对话页</strong>、<strong>Codex 主页 / 对话</strong>、<strong>扩展探索页（YouScreen）</strong>、侧边栏与设置页，彻底消除顶栏与底栏白块隔断；支持自定义流动速度与色彩强度，深浅色主题自适应。
     </td>
     <td width="50%" valign="top">
       <h3>🔮 4D Apple 风格液态玻璃</h3>
@@ -60,8 +60,8 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>💧 iOS 26 悬浮四图标水滴底栏</h3>
-      完整适配 ChatGPT 新版四标签底栏（聊天 / Dots / Codex / 应用），与输入框像素级左右对齐；按住横向滑动切换标签时自动液化放大为跟手水滴透镜。
+      <h3>💧 iOS 26 自适应水滴底栏</h3>
+      完整适配 ChatGPT 新版可自定义底栏（支持 3 / 4 / 5 枚图标自动贴合宽度），静止态选中胶囊呈现通透微光玻璃感；按住横向滑动切换标签时自动液化放大为跟手水滴透镜。
     </td>
     <td width="50%" valign="top">
       <h3>🛡️ 纯净输入框 · 打字零串字</h3>
@@ -88,7 +88,7 @@
 | :--- | :--- |
 | **Android 版本** | Android 12L（API 32）及以上；**液态玻璃需 Android 13（API 33）及以上** |
 | **Xposed 框架** | 支持现代 `libxposed` API 102 的 LSPosed |
-| **适配 ChatGPT** | `1.2026.335`（`2633521`）、`1.2026.328`（`2632815`）、`1.2026.321`（`2632100` / `2632116` / `2632128` / `2632129`）、`1.2026.314`（`2631421`–`2631432`）、`1.2026.307`（`2630709`–`2630718`） |
+| **适配 ChatGPT** | `1.2026.342`（`2634224`）、`1.2026.335`（`2633521`）、`1.2026.328`（`2632815`）、`1.2026.321`（`2632100` / `2632116` / `2632128` / `2632129`）、`1.2026.314`（`2631421`–`2631432`）、`1.2026.307`（`2630709`–`2630718`） |
 | **目标作用域** | `com.openai.chatgpt` |
 | **模块包名** | `io.github.dx101625.chatgptflow.liquidglass`（可与原版共存；首次启动自动迁移旧版设置） |
 

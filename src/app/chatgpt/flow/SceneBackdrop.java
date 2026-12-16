@@ -138,7 +138,7 @@ final class SceneBackdrop {
             return tag.contains("TopBar") || tag.contains("BottomArea") || tag.contains("BottomBar")
                     || tag.equals("CodexRemoteHomeHostSelector")
                     || tag.equals("Composer") || tag.contains("NavigationBar")
-                    || tag.equals("MainTabBar") || tag.equals("MainTabBarContent")
+                    || tag.equals("MainTabBar") || tag.equals("MainTabBarContent") || tag.equals("MainTabBarLayout")
                     || (tag.startsWith("Sidebar")
                             && !tag.equals("SidebarLayout")
                             && !tag.equals("SidebarContentWithTabBar")
@@ -376,10 +376,11 @@ final class SceneBackdrop {
                 && Math.abs(lastBodyOffsetX - bodyOffsetX) < 0.5f
                 && Math.abs(lastBodyOffsetY - bodyOffsetY) < 0.5f
                 && lastDrawingTime == drawingTime && lastFrameTime == frameTime) {
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             if (lastHadBody) {
                 everConsumedNodes.add(controlLn);
                 target.drawRenderNode(sceneNode);
+            } else {
+                flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             }
             return lastHadBody;
         }
@@ -433,10 +434,11 @@ final class SceneBackdrop {
         lastFrameTime = frameTime;
         lastHadBody = drewBody;
         sceneValid = true;
-        flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
         if (drewBody) {
             everConsumedNodes.add(controlLn);
             target.drawRenderNode(sceneNode);
+        } else {
+            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
         }
         return drewBody;
     }
@@ -517,29 +519,6 @@ final class SceneBackdrop {
             container = single;
         }
         return container;
-    }
-
-    private Object resolveFallbackContainer(Object controlLn) throws Exception {
-        Object best = null;
-        Object childBranch = controlLn;
-        Object cursor = parent.invoke(controlLn);
-        for (int depth = 0; depth < 14 && cursor != null; depth++) {
-            Object nextParent = parent.invoke(cursor);
-            List<?> children = (List<?>) getChildren.invoke(cursor);
-            if (children != null && children.size() >= 2 && children.size() <= 8) {
-                for (int i = 0, n = children.size(); i < n; i++) {
-                    Object sibling = children.get(i);
-                    if (sibling != null && sibling != childBranch && !hasChromeTag(sibling, 1)) {
-                        best = cursor;
-                        break;
-                    }
-                }
-            }
-            if (nextParent == null) break;
-            childBranch = cursor;
-            cursor = nextParent;
-        }
-        return best;
     }
 
     private boolean hasChromeTag(Object ln, int depth) throws Exception {

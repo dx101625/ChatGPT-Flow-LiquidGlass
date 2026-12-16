@@ -140,6 +140,7 @@ final class WindowBackdrop {
 
     void invalidate() {
         capturedAt = 0;
+        if (!pending) nextRequestAt = 0;
     }
 
     void clear() {

@@ -2128,12 +2128,16 @@ final class GlassHooks {
             if(!m.getName().equals("showAtLocation") && !m.getName().equals("showAsDropDown"))continue;
             m.setAccessible(true);
             module.glassHook(m,chain->{
-                NativePopup state=null;
                 try{
                     PopupWindow window=(PopupWindow)chain.getThisObject();
-                    if(window.getContentView()!=null){
-                        state=popups.get(window);
-                        if(state==null || state.content.get()!=window.getContentView()){
+                    View content=window.getContentView();
+                    // The system reserves transparent space for the overflow panel even while
+                    // only one row is visible. Never give that entire window a glass backing.
+                    if(content!=null && !GlassPolicy.isSelectionToolbar(
+                            content.findViewWithTag("floating_toolbar")!=null,
+                            window.getWindowLayoutType(),window.isClippingEnabled())){
+                        NativePopup state=popups.get(window);
+                        if(state==null || state.content.get()!=content){
                             state=new NativePopup(window);popups.put(window,state);
                         }
                         applyPopup(state);
@@ -2147,7 +2151,9 @@ final class GlassHooks {
             Method dismiss=PopupWindow.class.getDeclaredMethod("dismiss");
             module.glassHook(dismiss,chain->{
                 Object result=chain.proceed();
-                NativePopup popup=popups.get(chain.getThisObject());
+                // A dismissed window may be reused for different content. Settings refreshes
+                // must not reinstall its previous material between shows.
+                NativePopup popup=popups.remove(chain.getThisObject());
                 if(popup!=null)restorePopup(popup);
                 return result;
             });

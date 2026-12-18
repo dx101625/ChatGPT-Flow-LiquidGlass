@@ -93,6 +93,12 @@ class GlassPolicyTest {
   ok(!GlassPolicy.inject("ComposerVoiceButton"),"Preserve voice-specific color");
   ok(GlassPolicy.combine(GlassPolicy.SWITCH,GlassPolicy.BUTTON)==GlassPolicy.SWITCH,"Preserve tab selection context");
   ok(GlassPolicy.kind("PopupMenuCard")==GlassPolicy.MENU,"Popup card tag");
+  ok(GlassPolicy.isSelectionToolbar(true,1005,false),"Local floating text toolbar");
+  ok(GlassPolicy.isSelectionToolbar(true,1000,true),"Toolbar tag survives OEM window changes");
+  ok(GlassPolicy.isSelectionToolbar(false,1005,false),"Untagged remote selection toolbar");
+  ok(!GlassPolicy.isSelectionToolbar(false,1005,true),"Keep clipped upper-panel menus");
+  ok(!GlassPolicy.isSelectionToolbar(false,1000,false),"Unclipped popup alone is not a toolbar");
+  ok(!GlassPolicy.isSelectionToolbar(false,1000,true),"Keep ordinary native popup glass");
   ok(fill(GlassPolicy.COMPOSER_MENU,256,317,256,317,0xffffffff),"Composer attachment menu surface");
   ok(!fill(GlassPolicy.COMPOSER_MENU,235,56,235,56,0x22000000),"Keep attachment menu row press feedback");
   ok(GlassPolicy.kind("ComposerToolsMenuContainer")==GlassPolicy.MENU,"Secondary tools menu");

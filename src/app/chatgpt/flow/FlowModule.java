@@ -92,51 +92,59 @@ public final class FlowModule extends XposedModule {
             Class<?> modifier = symbols.type("g5i0");
             function1 = symbols.type("kotlin.jvm.functions.Function1");
             Class<?> function2 = symbols.type("kotlin.jvm.functions.Function2");
-            unit = symbols.type("k771").getField("a").get(null);
-            drawBehind = DrawBehindAdapter.resolve(symbols, modifier, function1);
-            fold = modifier.getMethod("a", Object.class, function2);
+            fold = symbols.hasAlias("g5i0", "a")
+                    ? symbols.method("g5i0", "a", Object.class, function2)
+                    : modifier.getMethod("a", Object.class, function2);
             fold.setAccessible(true);
-            invalidate = symbols.method("bl7", "F", symbols.type("b600"));
-            invalidate.setAccessible(true);
             scopeDraw = symbols.field("pib0", "a"); scopeNode = symbols.field("pib0", "b");
             drawParams = symbols.field("akf", "a");
             paramsCanvas = symbols.field("yjf", "c"); paramsSize = symbols.field("yjf", "d");
-            nodeOwner = symbols.field("f5i0", "a");
-            nodeAttached = symbols.field("f5i0", "n");
-            themeColors = symbols.method("x3t0", "c", symbols.type("a1q"));
-            themeColors.setAccessible(true);
-            themeGroup = accessible(themeColors.getReturnType(), "c");
-            themeBackground = accessible(themeGroup.getType(), "g");
-            foldCallback = Proxy.newProxyInstance(loader, new Class<?>[]{function2}, (proxy, method, args) -> {
-                if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
-                return Boolean.TRUE.equals(args[0]) || hasChatTag(args[1]);
-            });
-            Method scaffold = null;
-            String scaffoldName = symbols.methodName("isv0", "a");
-            for (Method m : symbols.methodOwner("isv0", "a").getDeclaredMethods()) {
-                Class<?>[] p = m.getParameterTypes();
-                if (m.getName().equals(scaffoldName) && p.length == 13 && p[0] == modifier && p[5] == long.class) scaffold = m;
+            if (symbols.hasAlias("f5i0", "") || !symbols.isAutoDiscovered()) {
+                try {
+                    nodeOwner = symbols.field("f5i0", "a");
+                    nodeAttached = symbols.field("f5i0", "n");
+                } catch (ReflectiveOperationException ignored) {}
             }
-            if (scaffold == null) throw new NoSuchMethodException("Conversation scaffold");
-            scaffold.setAccessible(true);
-            hook(scaffold).intercept(chain -> {
-                Object[] args = null;
-                try { args = adaptScaffold(chain); }
-                catch (Throwable error) { logOnce("Cannot attach conversation background", error); }
-                return args == null ? chain.proceed() : chain.proceed(args);
-            });
-            // Prevent an already compiled conversation or BaseScaffold caller from bypassing the hooked scaffold.
-            String callerName = symbols.methodName("mut", "f");
-            for (Method m : symbols.methodOwner("mut", "f").getDeclaredMethods()) {
-                if (m.getName().equals(callerName)) deoptimize(m);
-            }
-            if (symbols.hasAlias("base_scaffold", "b")) {
-                String baseScaffoldName = symbols.methodName("base_scaffold", "b");
-                for (Method m : symbols.methodOwner("base_scaffold", "b").getDeclaredMethods()) {
-                    if (m.getName().equals(baseScaffoldName)) deoptimize(m);
+            if (!symbols.isAutoDiscovered()) {
+                unit = symbols.type("k771").getField("a").get(null);
+                drawBehind = DrawBehindAdapter.resolve(symbols, modifier, function1);
+                invalidate = symbols.method("bl7", "F", symbols.type("b600"));
+                invalidate.setAccessible(true);
+                themeColors = symbols.method("x3t0", "c", symbols.type("a1q"));
+                themeColors.setAccessible(true);
+                themeGroup = accessible(themeColors.getReturnType(), "c");
+                themeBackground = accessible(themeGroup.getType(), "g");
+                foldCallback = Proxy.newProxyInstance(loader, new Class<?>[]{function2}, (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
+                    return Boolean.TRUE.equals(args[0]) || hasChatTag(args[1]);
+                });
+                Method scaffold = null;
+                String scaffoldName = symbols.methodName("isv0", "a");
+                for (Method m : symbols.methodOwner("isv0", "a").getDeclaredMethods()) {
+                    Class<?>[] p = m.getParameterTypes();
+                    if (m.getName().equals(scaffoldName) && p.length == 13 && p[0] == modifier && p[5] == long.class) scaffold = m;
                 }
+                if (scaffold == null) throw new NoSuchMethodException("Conversation scaffold");
+                scaffold.setAccessible(true);
+                hook(scaffold).intercept(chain -> {
+                    Object[] args = null;
+                    try { args = adaptScaffold(chain); }
+                    catch (Throwable error) { logOnce("Cannot attach conversation background", error); }
+                    return args == null ? chain.proceed() : chain.proceed(args);
+                });
+                // Prevent an already compiled conversation or BaseScaffold caller from bypassing the hooked scaffold.
+                String callerName = symbols.methodName("mut", "f");
+                for (Method m : symbols.methodOwner("mut", "f").getDeclaredMethods()) {
+                    if (m.getName().equals(callerName)) deoptimize(m);
+                }
+                if (symbols.hasAlias("base_scaffold", "b")) {
+                    String baseScaffoldName = symbols.methodName("base_scaffold", "b");
+                    for (Method m : symbols.methodOwner("base_scaffold", "b").getDeclaredMethods()) {
+                        if (m.getName().equals(baseScaffoldName)) deoptimize(m);
+                    }
+                }
+                installImeScrimHooks(modifier);
             }
-            installImeScrimHooks(modifier);
             try { glass=new GlassHooks(this,loader,symbols); }
             catch(Throwable error) { logOnce("Glass adapter unavailable",error); }
             Method resume = Activity.class.getDeclaredMethod("onResume");
@@ -161,7 +169,7 @@ public final class FlowModule extends XposedModule {
                 if (renderSession.isResumed() && liquidGlassConfigured()) schedule();
             });
             installGlassTouch();
-            log(4, TAG, "ChatGPT Flow Liquid Glass initialized for ChatGPT build " + symbols.build + " (API 102).");
+            log(4, TAG, "ChatGPT Flow Liquid Glass initialized (" + (symbols.isAutoDiscovered() ? "auto-discovery fallback" : "build " + symbols.build) + ", API 102).");
         } catch (Throwable error) {
             log(6, TAG, "Unsupported ChatGPT build or missing Compose adapter", error);
         }
@@ -633,10 +641,11 @@ public final class FlowModule extends XposedModule {
             }
             animationTime = now;
             lastFlowFrameMs = now;
-            if (slowFlow || fullRate && enabled && strength > 0) {
+            boolean flowMoved = slowFlow || (fullRate && enabled && strength > 0);
+            if (flowMoved) {
                 redraw();
             }
-            if (glass != null && glassFrameActive()) glass.frame(animationTime);
+            if (glass != null && glassFrameActive()) glass.frame(animationTime, flowMoved);
             if (imeWindow.isActive()) {
                 if (!imeCompatActive()) requestImeUpdate();
                 else imeWindow.redraw(latestChatBase, speed, strength);
@@ -647,6 +656,7 @@ public final class FlowModule extends XposedModule {
         }
     };
     private void redraw() {
+        if (invalidate == null) return;
         long now = SystemClock.uptimeMillis();
         Iterator<Node> iterator = nodes.iterator();
         while (iterator.hasNext()) {
@@ -662,8 +672,12 @@ public final class FlowModule extends XposedModule {
         try {
             int actual = a.getPackageManager().getPackageInfo("com.openai.chatgpt", 0).versionCode;
             installedChatBuild = actual;
-            versionOk = actual == symbols.build;
-            if (!versionOk) log(5, TAG, "ChatGPT build " + actual + " does not match Compose mapping " + symbols.build);
+            // Relaxed compatibility: allow exact verified builds, structurally matching isomorphic hotfixes,
+            // and runtime auto-discovered builds (with circuit-breaker safety).
+            versionOk = symbols != null;
+            if (symbols != null && !symbols.isAutoDiscovered() && actual != symbols.build) {
+                log(4, TAG, "ChatGPT build " + actual + " matched isomorphic Compose mapping " + symbols.build + "; running in relaxed mode");
+            }
             Context context = a.getApplicationContext();
             readSettings(context);
             updateGravitySensor(context);
@@ -698,9 +712,12 @@ public final class FlowModule extends XposedModule {
         try {
             android.net.Uri queryUri = SettingsProvider.URI;
             if (installedChatBuild > 0 && symbols != null) {
+                String compatMode = symbols.isAutoDiscovered() ? "auto"
+                        : (installedChatBuild == symbols.build ? "exact" : "isomorphic");
                 queryUri = SettingsProvider.URI.buildUpon()
                         .appendQueryParameter("hook_build", Integer.toString(installedChatBuild))
                         .appendQueryParameter("matched_build", Integer.toString(symbols.build))
+                        .appendQueryParameter("compat_mode", compatMode)
                         .build();
             }
             cursor = context.getContentResolver().query(queryUri, null, null, null, null);
@@ -767,6 +784,13 @@ public final class FlowModule extends XposedModule {
     TabBarDragState hostSelectorDrag() { return hostSelectorDrag; }
     GravityTilt gravityTilt() { return gravityTilt; }
     boolean performanceMode() { return performanceMode; }
+    boolean isActiveDrag() {
+        long now = SystemClock.uptimeMillis();
+        return tabBarDrag.isPressedOrDragging() || hostSelectorDrag.isPressedOrDragging()
+                || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
+                || glassPress.animating(now);
+    }
+    boolean isAutoDiscoveredBuild() { return symbols != null && symbols.isAutoDiscovered(); }
     boolean footerFrostedConfigured(){return renderSession.visualsAllowed(enabled,footerFrosted,versionOk);}
     boolean glassFrameActive(){return glassConfigured() || footerFrostedConfigured();}
     boolean glassCollecting() {
@@ -778,7 +802,9 @@ public final class FlowModule extends XposedModule {
         return glassConfigured() && a!=null && chatAttached();
     }
     boolean glassNodeAttached(Object node){
-        try{return node!=null && nodeAttached.getBoolean(nodeOwner.get(node));}
+        if (node == null) return false;
+        if (nodeOwner == null || nodeAttached == null) return true;
+        try{return nodeAttached.getBoolean(nodeOwner.get(node));}
         catch(Throwable ignored){return false;}
     }
     void glassWake(){schedule();}

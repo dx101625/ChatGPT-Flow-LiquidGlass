@@ -157,6 +157,8 @@ final class LiquidGlassRenderer {
         boolean dark, liveBackdrop, powerSave;
         int tint;
         float pressure, tilt, tiltY, focus, focusY, opacity, rim, inner;
+        int lastPadL, lastPadT, lastPadW, lastPadH;
+        long lastCacheEpoch;
 
         LensSurface() {
             contentNode.setClipToBounds(false);
@@ -268,6 +270,11 @@ final class LiquidGlassRenderer {
 
     boolean draw(Canvas canvas, Object surfaceKey, RectF rect, float viewportWidth, float viewportHeight,
                  OpticsParams params, BackdropRecorder recorder, Path outline) {
+        return draw(canvas, surfaceKey, rect, viewportWidth, viewportHeight, params, recorder, outline, 0L);
+    }
+
+    boolean draw(Canvas canvas, Object surfaceKey, RectF rect, float viewportWidth, float viewportHeight,
+                 OpticsParams params, BackdropRecorder recorder, Path outline, long cacheEpoch) {
         if (!canvas.isHardwareAccelerated() || rect.isEmpty() || recorder == null) return false;
         float halfWidth = rect.width() * 0.5f;
         float halfHeight = rect.height() * 0.5f;
@@ -303,18 +310,6 @@ final class LiquidGlassRenderer {
         int padH = padB - padT;
         if (padW <= 2 || padH <= 2 || padW > 4096 || padH > 4096) return false;
 
-        LensSurface surface = obtainSurface(surfaceKey);
-        surface.contentNode.setPosition(0, 0, padW, padH);
-        boolean liveBackdrop;
-        Canvas rec = surface.contentNode.beginRecording(padW, padH);
-        try {
-            rec.drawColor(params.dark ? 0xff1c1e26 : 0xfff5f7fb);
-            rec.translate(-padL, -padT);
-            liveBackdrop = recorder.record(rec, padL, padT, padR, padB);
-        } finally {
-            surface.contentNode.endRecording();
-        }
-
         float safeMinX = Math.max(1f, -padL + 1f);
         float safeMinY = Math.max(1f, -padT + 1f);
         float safeMaxX = Math.min(padW - 1f, viewportWidth - padL - 1f);
@@ -330,6 +325,33 @@ final class LiquidGlassRenderer {
 
         float nbx = rect.centerX() - padL;
         float nby = rect.centerY() - padT;
+        LensSurface surface = obtainSurface(surfaceKey);
+
+        // Fast GPU DisplayList reuse: when a pure-Flow surface's geometry, optical parameters, and
+        // backdrop epoch are unchanged (e.g. cursor blinking, typing, scrolling static cards),
+        // skip both RenderNode recordings and AGSL shader re-rasterization completely!
+        if (cacheEpoch != 0L && surface != defaultSurface && surface.initialized
+                && surface.lastCacheEpoch == cacheEpoch
+                && surface.lastPadL == padL && surface.lastPadT == padT
+                && surface.lastPadW == padW && surface.lastPadH == padH
+                && surface.contentNode.hasDisplayList() && surface.layerNode.hasDisplayList()
+                && !surface.needsEffectUpdate(nbx, nby, halfWidth, halfHeight,
+                        safeMinX, safeMinY, safeMaxX, safeMaxY, tl, tr, br, bl, params, surface.liveBackdrop)) {
+            drawLayerNode(canvas, surface.layerNode, outline);
+            return true;
+        }
+
+        surface.contentNode.setPosition(0, 0, padW, padH);
+        boolean liveBackdrop;
+        Canvas rec = surface.contentNode.beginRecording(padW, padH);
+        try {
+            rec.drawColor(params.dark ? 0xff1c1e26 : 0xfff5f7fb);
+            rec.translate(-padL, -padT);
+            liveBackdrop = recorder.record(rec, padL, padT, padR, padB);
+        } finally {
+            surface.contentNode.endRecording();
+        }
+
         if (surface == defaultSurface || surface.needsEffectUpdate(
                 nbx, nby, halfWidth, halfHeight, safeMinX, safeMinY, safeMaxX, safeMaxY,
                 tl, tr, br, bl, params, liveBackdrop)) {
@@ -344,19 +366,28 @@ final class LiquidGlassRenderer {
         } finally {
             surface.layerNode.endRecording();
         }
+        surface.lastPadL = padL;
+        surface.lastPadT = padT;
+        surface.lastPadW = padW;
+        surface.lastPadH = padH;
+        surface.lastCacheEpoch = cacheEpoch;
 
+        drawLayerNode(canvas, surface.layerNode, outline);
+        return true;
+    }
+
+    private static void drawLayerNode(Canvas canvas, RenderNode layerNode, Path outline) {
         if (outline != null) {
             int save = canvas.save();
             try {
                 canvas.clipPath(outline);
-                canvas.drawRenderNode(surface.layerNode);
+                canvas.drawRenderNode(layerNode);
             } finally {
                 canvas.restoreToCount(save);
             }
         } else {
-            canvas.drawRenderNode(surface.layerNode);
+            canvas.drawRenderNode(layerNode);
         }
-        return true;
     }
 
     private LensSurface obtainSurface(Object key) {

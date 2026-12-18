@@ -102,9 +102,14 @@ public final class SettingsProvider extends ContentProvider {
             int hookBuild = Integer.parseInt(hookBuildStr);
             String matchedStr = uri.getQueryParameter("matched_build");
             int matchedBuild = matchedStr == null ? 0 : Integer.parseInt(matchedStr);
+            String compatMode = uri.getQueryParameter("compat_mode");
+            if (compatMode == null || compatMode.isEmpty()) {
+                compatMode = matchedBuild == hookBuild && matchedBuild > 0 ? "exact" : (matchedBuild > 0 ? "isomorphic" : "auto");
+            }
             context.getSharedPreferences(DIAG_PREFS, 0).edit()
                     .putInt("hook_build", hookBuild)
                     .putInt("matched_build", matchedBuild)
+                    .putString("compat_mode", compatMode)
                     .putLong("hook_time", System.currentTimeMillis())
                     .apply();
         } catch (RuntimeException ignored) {

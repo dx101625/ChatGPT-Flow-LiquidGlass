@@ -118,14 +118,19 @@ final class GlassHooks {
     private Method ambientShadow, spotShadow;
     private boolean loggedComposerShadow;
     private final Map<Object,Object> tagCallbacks=new WeakHashMap<>();
+    private final Map<Object,Boolean> liveSceneNodes=new WeakHashMap<>();
     private final ArrayList<WeakReference<Object>> live=new ArrayList<>();
     private final Field nativeCanvas,nativePaint,layout,layoutOwner,modifiers,scopeDraw,scopeNode,drawParams,paramsCanvas,paramsSize;
     private final Method parent,position,nodeCoordinator,fold,invalidate,paintBlendMode;
-    private final Object inspectTags,inspectChatRoot,inspectBottomScrim,inspectSettingsScope,inspectTabBarPill,unit;
-    private final Class<?> function1,tabBarPillElementClass;
+    private final Method layoutChildren,layoutOuterCoordinator,coordinatorSize;
+    private final Object inspectTags,inspectChatRoot,inspectBottomScrim,inspectSettingsScope,inspectTabBarPill,inspectSpacer,unit;
+    private final Class<?> function1,function2,tabBarPillElementClass;
+    private final boolean autoMode;
     private final Paint restingPillFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint restingPillStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF restingPillInset = new RectF();
+    private final float[] tempSidebarBounds = new float[2];
+    private Object selectedConversationCallback;
     private Field tagField;
     private FlowRenderer backdrop;
     private float viewportWidth,viewportHeight,originX,originY;
@@ -171,6 +176,7 @@ final class GlassHooks {
     }
     GlassHooks(FlowModule module,ClassLoader loader,ComposeSymbols symbols) throws Exception {
         this.module=module;this.loader=loader;this.symbols=symbols;
+        this.autoMode=symbols.isAutoDiscovered();
         Class<?> modifier=symbols.type("g5i0");
         Class<?> bridge=symbols.type("pib0");
         Class<?> wrapper=symbols.type("ol2");
@@ -178,21 +184,67 @@ final class GlassHooks {
         Class<?> coordinator=symbols.type("qwj0");
         Class<?> layoutNode=symbols.type("androidx.compose.ui.node.LayoutNode");
         function1=symbols.type("kotlin.jvm.functions.Function1");
-        Class<?> function2=symbols.type("kotlin.jvm.functions.Function2");
-        unit=symbols.type("k771").getField("a").get(null);
-        nativeCanvas=field(wrapper,"a"); nativePaint=field(paint,"a");
+        function2=symbols.type("kotlin.jvm.functions.Function2");
+        unit=autoMode?null:symbols.type("k771").getField("a").get(null);
+        nativeCanvas=symbols.field("ol2","a");
+        Class<?> paintImpl=symbols.hasAlias("ew2_impl","")?symbols.type("ew2_impl"):paint;
+        nativePaint=field(paintImpl,symbols.hasAlias("ew2.a","")?symbols.field("ew2","a").getName():"a");
         paintBlendMode=Paint.class.getMethod("getBlendMode");
-        layout=field(coordinator,"u"); modifiers=symbols.field("androidx.compose.ui.node.LayoutNode","N1");
+        layout=symbols.field("qwj0","u"); modifiers=symbols.field("androidx.compose.ui.node.LayoutNode","N1");
         layoutOwner=symbols.field("androidx.compose.ui.node.LayoutNode","o");
-        parent=layoutNode.getDeclaredMethod("F"); parent.setAccessible(true);
-        position=symbols.method("qwj0","R",long.class);position.setAccessible(true);
-        nodeCoordinator=symbols.method("kha0","a0",symbols.type("y6x"),int.class);
-        nodeCoordinator.setAccessible(true);
-        fold=modifier.getMethod("a",Object.class,function2);
-        invalidate=symbols.method("bl7","F",symbols.type("b600"));invalidate.setAccessible(true);
-        scopeDraw=field(bridge,"a");scopeNode=field(bridge,"b");
-        drawParams=field(symbols.type("akf"),"a");paramsSize=field(symbols.type("yjf"),"d");
-        paramsCanvas=field(symbols.type("yjf"),"c");
+        parent=symbols.hasAlias("androidx.compose.ui.node.LayoutNode","F")
+                ?symbols.method("androidx.compose.ui.node.LayoutNode","F")
+                :layoutNode.getDeclaredMethod("F");
+        parent.setAccessible(true);
+        Method posMethod=null;
+        if(!autoMode || symbols.hasAlias("qwj0","R")){
+            try{posMethod=symbols.method("qwj0","R",long.class);posMethod.setAccessible(true);}
+            catch(ReflectiveOperationException ignored){}
+        }
+        position=posMethod;
+        Method ncMethod=null;
+        if(!autoMode){
+            ncMethod=symbols.method("kha0","a0",symbols.type("y6x"),int.class);
+            ncMethod.setAccessible(true);
+        }
+        nodeCoordinator=ncMethod;
+        fold=symbols.hasAlias("g5i0","a")
+                ?symbols.method("g5i0","a",Object.class,function2)
+                :modifier.getMethod("a",Object.class,function2);
+        fold.setAccessible(true);
+        Method invMethod=null;
+        if(!autoMode){
+            invMethod=symbols.method("bl7","F",symbols.type("b600"));
+            invMethod.setAccessible(true);
+        }
+        invalidate=invMethod;
+        Method lcMethod=null, locMethod=null, csMethod=null;
+        try{
+            lcMethod=layoutNode.getDeclaredMethod("getChildren$androidx_compose_ui_ui");
+            lcMethod.setAccessible(true);
+        }catch(ReflectiveOperationException ignored){}
+        try{
+            locMethod=layoutNode.getDeclaredMethod("getOuterCoordinator$androidx_compose_ui_ui");
+            locMethod.setAccessible(true);
+        }catch(ReflectiveOperationException ignored){}
+        try{
+            csMethod=coordinator.getDeclaredMethod("e");
+            csMethod.setAccessible(true);
+        }catch(ReflectiveOperationException ignored){}
+        layoutChildren=lcMethod;
+        layoutOuterCoordinator=locMethod;
+        coordinatorSize=csMethod;
+        inspectSpacer=Proxy.newProxyInstance(loader,new Class<?>[]{function2},(proxy,method,args)->{
+            if(method.getDeclaringClass()==Object.class)return objectMethod(proxy,method,args);
+            if(Boolean.TRUE.equals(args[0]))return true;
+            Object element=args[1];
+            if(!element.getClass().getName().equals("io.sentry.compose.SentryModifier$SentryTagModifierNodeElement"))return false;
+            if(tagField==null)tagField=field(element.getClass(),"tag");
+            return "Spacer".equals(tagField.get(element));
+        });
+        scopeDraw=symbols.field("pib0","a");scopeNode=symbols.field("pib0","b");
+        drawParams=symbols.field("akf","a");paramsSize=symbols.field("yjf","d");
+        paramsCanvas=symbols.field("yjf","c");
         inspectTags=Proxy.newProxyInstance(loader,new Class<?>[]{function2},(proxy,method,args)->{
             if(method.getDeclaringClass()==Object.class)return objectMethod(proxy,method,args);
             int result=(Integer)args[0];Object element=args[1];
@@ -301,14 +353,16 @@ final class GlassHooks {
             return GlassPolicy.settingsTag((String)tagField.get(element));
         });
         SceneBackdrop createdScene = null;
-        try {
-            createdScene = new SceneBackdrop(module, loader, symbols, layout, layoutOwner, modifiers, parent, position, nodeCoordinator, fold);
-        } catch (Throwable error) {
-            module.glassError("Cannot initialize live scene backdrop", error);
+        if (!autoMode) {
+            try {
+                createdScene = new SceneBackdrop(module, loader, symbols, layout, layoutOwner, modifiers, parent, position, nodeCoordinator, fold);
+            } catch (Throwable error) {
+                module.glassError("Cannot initialize live scene backdrop", error);
+            }
         }
         sceneBackdrop = createdScene;
 
-        Method draw=bridge.getDeclaredMethod("b",symbols.type("wjf"),long.class,coordinator,
+        Method draw=symbols.method("pib0","b",symbols.type("wjf"),long.class,coordinator,
                 symbols.type("b600"),symbols.type("ec60"));draw.setAccessible(true);
         module.glassHook(draw,chain->{
             if(!module.glassCollecting() || (sceneBackdrop!=null && sceneBackdrop.isRecording()))return chain.proceed();
@@ -317,8 +371,8 @@ final class GlassHooks {
             current.set(c);
             try{return chain.proceed();}finally{if(c.previous==null)current.remove();else current.set(c.previous);}
         });
-        Method round=wrapper.getDeclaredMethod("e",float.class,float.class,float.class,float.class,float.class,float.class,paint);
-        Method circle=wrapper.getDeclaredMethod("b",float.class,long.class,paint);
+        Method round=symbols.method("ol2","e",float.class,float.class,float.class,float.class,float.class,float.class,paint);
+        Method circle=symbols.method("ol2","b",float.class,long.class,paint);
         // Rectangle, circle and round-rectangle fills; vector paths are intentionally retained.
         Method rectangle=symbols.method("ol2","s",float.class,float.class,float.class,float.class,paint);
         for(Method m:new Method[]{round,circle,rectangle}){
@@ -348,7 +402,14 @@ final class GlassHooks {
                         if(flowActive && (m.equals(rectangle) || m.equals(round))
                                 && !c.sidebar && !GlassPolicy.isMenu(kind) && kind!=GlassPolicy.INPUT
                                 && isFullScreenNeutralBacking(c,rect,p,density)){
-                            if(c.inCodexHome || c.inImagesTab){
+                            if(autoMode && m.equals(rectangle) && isInFlowScreen(c)){
+                                // Runtime auto-discovery fallback: draw live Flow directly on unseen builds'
+                                // full-screen neutral Scaffold / screen backing rects without obfuscated Scaffold hooks.
+                                Canvas targetCanvas=(Canvas)nativeCanvas.get(chain.getThisObject());
+                                track(c.node);
+                                module.drawFlowSurface(targetCanvas,Math.max(c.width,rect.right),Math.max(c.height,rect.bottom),p.getColor(),c.node);
+                                handled=true;
+                            }else if(c.inCodexHome || c.inImagesTab){
                                 // Suppress inner neutral opaque full-screen backing so BaseScaffold Flow shines through.
                                 track(c.node);
                                 handled=true;
@@ -520,6 +581,15 @@ final class GlassHooks {
                 return handled?null:chain.proceed();
             });
         }
+        if(autoMode){
+            if(symbols.hasAlias("ol2","o") && symbols.hasAlias("sw2","")){
+                try{installPanelPathHook(wrapper,paint);}
+                catch(Throwable error){module.glassError("Auto-mode path hook skipped",error);}
+            }
+            installClearComposerShadows(bridge,coordinator);
+            installPopupHooks();
+            return;
+        }
         Method sentry=symbols.method("io.sentry.compose.e","a",modifier,String.class);
         sentry.setAccessible(true);
         module.glassHook(sentry,chain->{
@@ -648,11 +718,205 @@ final class GlassHooks {
             }
         }
         installExactSurfaceHooks(modifier,sentry);
+        installSidebarSelectedConversationHook(modifier);
         installPanelPathHook(wrapper,paint);
         installFooterGradientOwnership(modifier,function2);
         installComposerFadeHook(bridge);
         installClearComposerShadows(bridge,coordinator);
         installPopupHooks();
+    }
+
+    /** Draw a luminous pure-Flow Liquid Glass capsule behind the selected sidebar conversation row, sized to its actual title/content width. */
+    private void installSidebarSelectedConversationHook(Class<?> modifier) {
+        if (!symbols.hasAlias("sidebar_sel", "g")) return;
+        try {
+            Class<?> owner = symbols.methodOwner("sidebar_sel", "g");
+            String methodName = symbols.methodName("sidebar_sel", "g");
+            Class<?> composerClass = symbols.type("a1q");
+            Method target = null;
+            for (Method m : owner.getDeclaredMethods()) {
+                if (!m.getName().equals(methodName) || m.getReturnType() != modifier) continue;
+                Class<?>[] p = m.getParameterTypes();
+                if ((p.length == 3 && p[0] == modifier && p[1] == boolean.class && p[2] == composerClass)
+                        || (p.length == 2 && p[0] == modifier && p[1] == boolean.class)) {
+                    target = m;
+                    break;
+                }
+            }
+            if (target == null) return;
+            target.setAccessible(true);
+            Class<?> nativeDrawElem = null;
+            Method modThen = null;
+            try {
+                nativeDrawElem = symbols.type("o500");
+                modThen = modifier.getMethod(symbols.methodName("g5i0", "C"), modifier);
+                modThen.setAccessible(true);
+            } catch (ReflectiveOperationException ignored) {}
+            final Class<?> drawBehindElementClass = nativeDrawElem;
+            final Method modifierThen = modThen;
+            final Object collectModElements = Proxy.newProxyInstance(loader, new Class<?>[]{function2}, (proxy, method, args) -> {
+                if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
+                @SuppressWarnings("unchecked")
+                ArrayList<Object> list = (ArrayList<Object>) args[0];
+                list.add(args[1]);
+                return list;
+            });
+            selectedConversationCallback = Proxy.newProxyInstance(loader, new Class<?>[]{function1}, (proxy, method, args) -> {
+                if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
+                try {
+                    if (module.glassConfigured() && (sceneBackdrop == null || !sceneBackdrop.isRecording())) {
+                        Object scope = args[0];
+                        Object node = scopeNode.get(scope);
+                        Context c = current.get();
+                        if (c != null) {
+                            Object params = drawParams.get(scopeDraw.get(scope));
+                            long size = paramsSize.getLong(params);
+                            float w = hi(size), h = lo(size), d = module.glassDensity();
+                            if (w >= 64f * d && h >= 32f * d && h <= 96f * d) {
+                                track(node);
+                                ensureBackdrop(c);
+                                if (ready(GlassPolicy.SETTINGS_CARD)) {
+                                    locate(c);
+                                    float insetX = Math.min(8f * d, w * 0.03f);
+                                    float insetY = 2f * d;
+                                    float pillLeft = insetX;
+                                    float pillRight = w - insetX;
+                                    Object rowNode = c.coordinator == null ? null : layout.get(c.coordinator);
+                                    if (rowNode != null) {
+                                        tempSidebarBounds[0] = Float.POSITIVE_INFINITY;
+                                        tempSidebarBounds[1] = Float.NEGATIVE_INFINITY;
+                                        measureSidebarContentRange(rowNode, originX + c.x, w, h, d, 0, tempSidebarBounds);
+                                        if (tempSidebarBounds[0] < tempSidebarBounds[1]) {
+                                            float padX = 18f * d;
+                                            float pillH = Math.max(24f * d, h - insetY * 2f);
+                                            float minPillW = Math.min(w - insetX * 2f, Math.max(pillH * 1.25f, 52f * d));
+                                            pillLeft = Math.max(insetX, tempSidebarBounds[0] - padX);
+                                            pillRight = Math.min(w - insetX, tempSidebarBounds[1] + padX);
+                                            if (pillRight - pillLeft < minPillW) {
+                                                pillRight = Math.min(w - insetX, pillLeft + minPillW);
+                                                if (pillRight - pillLeft < minPillW) {
+                                                    pillLeft = Math.max(insetX, pillRight - minPillW);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    RectF pill = new RectF(pillLeft, insetY, pillRight, h - insetY);
+                                    float radius = pill.height() * 0.5f;
+                                    Canvas targetCanvas = canvas(scope);
+                                    boolean dark = Palette.isDark(base);
+                                    int prevKind = c.kind;
+                                    c.kind = GlassPolicy.SETTINGS_CARD;
+                                    try {
+                                        if (drawSurface(c, targetCanvas, pill, radius, radius,
+                                                dark ? 0xff2b3040 : 0xffffffff, false)) {
+                                            // Crisp subtle specular & edge whisper so the active conversation stands out cleanly.
+                                            restingPillStroke.setStrokeWidth(Math.max(0.8f * d, 1f));
+                                            restingPillStroke.setColor(dark ? 0x3CFFFFFF : 0xB8FFFFFF);
+                                            targetCanvas.drawRoundRect(pill, radius, radius, restingPillStroke);
+                                            if (!dark) {
+                                                restingPillStroke.setStrokeWidth(Math.max(0.55f * d, 0.8f));
+                                                restingPillStroke.setColor(0x18000000);
+                                                targetCanvas.drawRoundRect(pill, radius, radius, restingPillStroke);
+                                            }
+                                        }
+                                    } finally {
+                                        c.kind = prevKind;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable error) {
+                    module.glassError("Cannot draw selected sidebar conversation glass", error);
+                }
+                return unit;
+            });
+            module.glassHook(target, chain -> {
+                Object inputMod = chain.getArg(0);
+                Object result = chain.proceed();
+                if (!Boolean.TRUE.equals(chain.getArg(1)) || !module.glassConfigured()) return result;
+                try {
+                    Object baseMod = result;
+                    if (inputMod != null && result != null && drawBehindElementClass != null && modifierThen != null) {
+                        ArrayList<Object> inputElems = new ArrayList<>(4);
+                        fold.invoke(inputMod, inputElems, collectModElements);
+                        ArrayList<Object> resultElems = new ArrayList<>(6);
+                        fold.invoke(result, resultElems, collectModElements);
+                        Object rebuilt = inputMod;
+                        for (int i = 0; i < resultElems.size(); i++) {
+                            Object el = resultElems.get(i);
+                            boolean existed = false;
+                            for (int j = 0; j < inputElems.size(); j++) {
+                                if (inputElems.get(j) == el) { existed = true; break; }
+                            }
+                            if (existed) continue;
+                            // Strip ChatGPT's native 260dp drawBehind (Lcv61) or permanent solid BackgroundElement
+                            // so no oversized grey tail sticks out behind our title-fitted Liquid Glass capsule.
+                            if (el.getClass() == drawBehindElementClass
+                                    || el.getClass().getName().endsWith("BackgroundElement")) {
+                                continue;
+                            }
+                            rebuilt = modifierThen.invoke(rebuilt, el);
+                        }
+                        baseMod = rebuilt;
+                    }
+                    return module.appendDrawBehind(baseMod, selectedConversationCallback);
+                } catch (Throwable error) {
+                    module.glassError("Cannot attach selected sidebar conversation glass", error);
+                    return result;
+                }
+            });
+            if (symbols.hasAlias("sidebar_sel_caller", "e")) {
+                try {
+                    String callerName = symbols.methodName("sidebar_sel_caller", "e");
+                    for (Method m : symbols.methodOwner("sidebar_sel_caller", "e").getDeclaredMethods()) {
+                        if (callerName.equals(m.getName())) module.glassDeopt(m);
+                    }
+                } catch (ClassNotFoundException ignored) {}
+            }
+        } catch (Throwable error) {
+            module.glassError("Cannot install sidebar selected conversation hook", error);
+        }
+    }
+
+    /** Recursively collects horizontal [minLeft, maxRight] of visible non-Spacer leaf nodes inside a sidebar row. */
+    private void measureSidebarContentRange(Object node, float rowScreenX, float rowW, float rowH,
+                                            float density, int depth, float[] outRange) {
+        if (node == null || depth > 8 || layoutChildren == null
+                || layoutOuterCoordinator == null || coordinatorSize == null) {
+            return;
+        }
+        try {
+            Object mods = modifiers.get(node);
+            if (mods != null && inspectSpacer != null
+                    && Boolean.TRUE.equals(fold.invoke(mods, Boolean.FALSE, inspectSpacer))) {
+                return;
+            }
+            Object rawChildren = layoutChildren.invoke(node);
+            if (rawChildren instanceof java.util.List<?> && !((java.util.List<?>) rawChildren).isEmpty()) {
+                java.util.List<?> children = (java.util.List<?>) rawChildren;
+                int limit = Math.min(children.size(), 16);
+                for (int i = 0; i < limit; i++) {
+                    measureSidebarContentRange(children.get(i), rowScreenX, rowW, rowH, density, depth + 1, outRange);
+                }
+                return;
+            }
+            Object coord = layoutOuterCoordinator.invoke(node);
+            if (coord == null) return;
+            long packed = (Long) coordinatorSize.invoke(coord);
+            int cw = (int) (packed >>> 32);
+            int ch = (int) packed;
+            if (cw <= 0 || ch <= 0 || ch > rowH + 4f * density) return;
+            float[] pos = screenPosition(coord);
+            float localLeft = pos[0] - rowScreenX;
+            float localRight = localLeft + cw;
+            if (localRight <= 0f || localLeft >= rowW) return;
+            localLeft = Math.max(0f, localLeft);
+            localRight = Math.min(rowW, localRight);
+            if (localLeft < outRange[0]) outRange[0] = localLeft;
+            if (localRight > outRange[1]) outRange[1] = localRight;
+        } catch (Throwable ignored) {
+        }
     }
 
     private void installFooterGradientOwnership(Class<?> modifier,Class<?> function2)throws Exception{
@@ -1027,7 +1291,7 @@ final class GlassHooks {
             module.glassError("Cannot attach DropShadowPainter hook", error);
         }
 
-        if (!symbols.uses328Signatures()) return;
+        if (autoMode || !symbols.uses328Signatures()) return;
         try {
             Method content = bridge.getDeclaredMethod("a");
             content.setAccessible(true);
@@ -1148,6 +1412,7 @@ final class GlassHooks {
             Object node=scopeNode.get(scope);
             if (node==null) return false;
             if (c==null || c.node!=node) {
+                if (nodeCoordinator == null) return false;
                 c=new Context();
                 c.node=node;
                 c.coordinator=nodeCoordinator.invoke(null,node,4);
@@ -1234,7 +1499,7 @@ final class GlassHooks {
 
     private void installPanelPathHook(Class<?> wrapper,Class<?> paint)throws Exception{
         Class<?> pathType=symbols.type("sw2");
-        Field nativePath=field(pathType,"a");
+        Field nativePath=symbols.field("sw2","a");
         Method convex=Path.class.getMethod("isConvex");
         Method draw=symbols.method("ol2","o",pathType,paint);
         draw.setAccessible(true);
@@ -1337,6 +1602,15 @@ final class GlassHooks {
             restingPillStroke.setColor(0x16000000);
             canvas.drawRoundRect(rect, r, r, restingPillStroke);
         }
+    }
+
+    private boolean isInFlowScreen(Context c)throws Exception{
+        Object cursor=layout.get(c.coordinator);
+        for(int i=0;i<24 && cursor!=null;i++){
+            if(Boolean.TRUE.equals(fold.invoke(modifiers.get(cursor),false,inspectChatRoot)))return true;
+            cursor=parent.invoke(cursor);
+        }
+        return false;
     }
 
     private boolean isNeutralSolidFill(Paint p)throws Exception{
@@ -1444,9 +1718,10 @@ final class GlassHooks {
         return kind;
     }
     private float[] screenPosition(Object coordinator)throws Exception{
-        long p=(Long)position.invoke(coordinator,0L);
         Object owner=layoutOwner.get(layout.get(coordinator));int[] screen={0,0};
         if(owner instanceof View)((View)owner).getLocationOnScreen(screen);
+        if(position==null)return new float[]{screen[0],screen[1]};
+        long p=(Long)position.invoke(coordinator,0L);
         return new float[]{hi(p)+screen[0],lo(p)+screen[1]};
     }
     private void locate(Context c)throws Exception{float[] p=screenPosition(c.coordinator);c.x=p[0]-originX;c.y=p[1]-originY;}
@@ -1575,12 +1850,16 @@ final class GlassHooks {
             // 3. Settings grouped cards & Settings top-bar buttons (eliminates 1s closing Sidebar dark scrim flash)
             // 4. Compact action buttons inside BottomSheets/Dialogs (prevents Work Composer bleeding into sheet buttons)
             // 5. Dot/Calpico room top-bar buttons & name pill (prevents scrolled chat text from refracting through title/icons)
-            final boolean includeBody = GlassPolicy.includeSceneBody(
+            final boolean includeBody = !autoMode && GlassPolicy.includeSceneBody(
                     liquidRole, sidebarDrawer, inSettings, compactMenuControl, c.inDotRoom);
+            if (c.node != null) {
+                if (includeBody) liveSceneNodes.put(c.node, Boolean.TRUE);
+                else liveSceneNodes.remove(c.node);
+            }
             final WeakReference<Object> targetNode = new WeakReference<>(c.node);
             Runnable onAsyncCapture = () -> {
                 Object attached = targetNode.get();
-                if (attached == null || !module.glassNodeAttached(attached)) return;
+                if (attached == null || invalidate == null || !module.glassNodeAttached(attached)) return;
                 try { invalidate.invoke(null, attached); }
                 catch (ReflectiveOperationException ignored) {}
             };
@@ -1602,10 +1881,12 @@ final class GlassHooks {
         }
         float focusX = pressed ? touch.focus(screenLeft, rect.width()) : 0f;
         float focusY = pressed ? touch.focusY(screenTop, rect.height()) : 0f;
+        long cacheEpoch = (liquidRole != GlassPolicy.NONE && !pressed && c.node != null && !Boolean.TRUE.equals(liveSceneNodes.get(c.node)))
+                ? 1L : 0L;
         boolean drawn = controlMaterial.draw(canvas,c.node,rect,rx,ry,c.x,c.y,backdrop,viewportWidth,viewportHeight,base,color,
                 module.glassSpeed(),module.glassStrength(),frameTime,density,module.glassBlur(),module.glassTint(),selectedTab,
                 outline,customRadii,liquidRole,sidebarDrawer,press,tilt,tiltY,focusX,focusY,
-                optics,module.frostedConfigured(),module.performanceMode(),recorder);
+                optics,module.frostedConfigured(),module.performanceMode(),recorder,cacheEpoch);
         if (drawn && currentLayoutNode != null) {
             if (composer) {
                 c.composerPainted = new RectF(rect);
@@ -1707,6 +1988,7 @@ final class GlassHooks {
     void backdrop(FlowRenderer renderer,float w,float h,int base,Object node,long time){
         this.backdrop=renderer;viewportWidth=w;viewportHeight=h;this.base=base;frameTime=time;
         if (sceneBackdrop != null) sceneBackdrop.bindScaffold(node);
+        if (nodeCoordinator == null) return;
         try{
             Object coordinator=nodeCoordinator.invoke(null,node,4);
             Object owner=layoutOwner.get(layout.get(coordinator));
@@ -1725,10 +2007,15 @@ final class GlassHooks {
         catch(Throwable error){module.glassError("Cannot locate glass backdrop",error);}
     }
     void invalidateAll(){
+        invalidateNodes(true);
+    }
+    private void invalidateNodes(boolean includeStaticPureFlow){
+        if(invalidate==null)return;
         Iterator<WeakReference<Object>> it=live.iterator();
         while(it.hasNext()){
             Object node=it.next().get();
             if(node==null || !module.glassNodeAttached(node)){it.remove();continue;}
+            if(!includeStaticPureFlow && !Boolean.TRUE.equals(liveSceneNodes.get(node)))continue;
             try{invalidate.invoke(null,node);}catch(Throwable error){it.remove();}
         }
     }
@@ -1756,9 +2043,13 @@ final class GlassHooks {
         return false;
     }
     void frame(long time){
+        frame(time,true);
+    }
+    void frame(long time,boolean flowMoved){
         frameTime=time;
         if(sceneBackdrop!=null)sceneBackdrop.invalidateFrame();
-        invalidateAll();
+        boolean fullInvalidation=flowMoved || !module.performanceMode() || module.isActiveDrag();
+        invalidateNodes(fullInvalidation);
         for(NativePopup popup:popups.values())if(popup.material!=null)popup.material.invalidateSelf();
     }
     void changed(){
@@ -1798,7 +2089,7 @@ final class GlassHooks {
         scrollStates.clear();
         footerGradients.clear();topGradients.clear();settingsGradients.clear();sidebarGradients.clear();footerMaterials.clear();
         for(NativePopup popup:popups.values())restorePopup(popup);
-        popups.clear();kinds.clear();pathRadiiCache.clear();tabBarPillCache.clear();live.clear();backdrop=null;viewportWidth=viewportHeight=0;
+        popups.clear();kinds.clear();pathRadiiCache.clear();tabBarPillCache.clear();liveSceneNodes.clear();live.clear();backdrop=null;viewportWidth=viewportHeight=0;
     }
     void clearComposerBackdrop(){
         if(sceneBackdrop!=null)sceneBackdrop.clear();

@@ -31,6 +31,7 @@ public final class FlowRenderer {
     private boolean liquidUnavailable;
     private RenderNode sceneCache;
     private boolean sceneCacheDirty = true;
+    private long backdropEpoch = 1L;
     private float width, height;
     private int base, strength = -1;
     private long phaseTime = Long.MIN_VALUE;
@@ -99,9 +100,19 @@ public final class FlowRenderer {
         drawScene(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom);
     }
 
+    long backdropEpoch() {
+        return backdropEpoch;
+    }
+
     boolean drawLiquid(Canvas canvas, Object surfaceKey, RectF bounds, float w, float h, int base, int intensity,
                        long time, int speed, LiquidGlassRenderer.OpticsParams params,
                        LiquidGlassRenderer.BackdropRecorder recorder, Path outline) {
+        return drawLiquid(canvas, surfaceKey, bounds, w, h, base, intensity, time, speed, params, recorder, outline, 0L);
+    }
+
+    boolean drawLiquid(Canvas canvas, Object surfaceKey, RectF bounds, float w, float h, int base, int intensity,
+                       long time, int speed, LiquidGlassRenderer.OpticsParams params,
+                       LiquidGlassRenderer.BackdropRecorder recorder, Path outline, long cacheEpoch) {
         if (Build.VERSION.SDK_INT < 33 || liquidUnavailable) return false;
         try {
             if (intensity > 0) prepare(w, h, base, intensity, time, speed);
@@ -112,7 +123,8 @@ public final class FlowRenderer {
                         drawAt(rec, w, h, base, base, intensity > 0, speed, intensity, time);
                         return true;
                     };
-            if (!liquid.draw(canvas, surfaceKey, bounds, w, h, params, actualRecorder, outline)) {
+            long effectiveEpoch = cacheEpoch > 0L ? (cacheEpoch ^ (backdropEpoch * 31L) ^ (intensity > 0 ? 1L : 2L)) : 0L;
+            if (!liquid.draw(canvas, surfaceKey, bounds, w, h, params, actualRecorder, outline, effectiveEpoch)) {
                 return false;
             }
             if (firstDraw) Log.i("FlowLiquidGlass", "Apple clear liquid glass lens rendered");
@@ -129,6 +141,7 @@ public final class FlowRenderer {
         if (liquid != null) liquid.reset();
         sceneCache = null;
         sceneCacheDirty = true;
+        backdropEpoch++;
     }
 
     void drawScene(Canvas canvas, float left, float top, float right, float bottom) {
@@ -163,6 +176,7 @@ public final class FlowRenderer {
             for (int i = 0; i < glows.length; i++) glows[i].updateShader(extent, colors[i]);
             phaseTime = Long.MIN_VALUE;
             sceneCacheDirty = true;
+            backdropEpoch++;
         }
         if (phaseTime == time && phaseSpeed == speed) return;
         long duration = Palette.durationMs(speed);
@@ -170,6 +184,7 @@ public final class FlowRenderer {
         phaseTime = time;
         phaseSpeed = speed;
         sceneCacheDirty = true;
+        backdropEpoch++;
         if (blur != null) blur.invalidate();
     }
 

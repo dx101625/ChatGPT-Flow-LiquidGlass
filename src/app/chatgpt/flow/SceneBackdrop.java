@@ -58,6 +58,7 @@ final class SceneBackdrop {
     private int lastBase;
     private long lastDrawingTime = Long.MIN_VALUE;
     private long lastFrameTime = Long.MIN_VALUE;
+    private long lastRecordUptimeMs = Long.MIN_VALUE;
     private Field tagField;
 
     SceneBackdrop(FlowModule module, ClassLoader loader, ComposeSymbols symbols, Field layout, Field layoutOwner,
@@ -371,11 +372,15 @@ final class SceneBackdrop {
         }
 
         long drawingTime = hostView.getDrawingTime();
-        if (sceneNode != null && sceneValid
+        long nowUptime = android.os.SystemClock.uptimeMillis();
+        boolean geometrySame = sceneNode != null && sceneNode.hasDisplayList()
                 && sceneW == w && sceneH == h && lastBase == base
                 && Math.abs(lastBodyOffsetX - bodyOffsetX) < 0.5f
-                && Math.abs(lastBodyOffsetY - bodyOffsetY) < 0.5f
-                && lastDrawingTime == drawingTime && lastFrameTime == frameTime) {
+                && Math.abs(lastBodyOffsetY - bodyOffsetY) < 0.5f;
+        boolean throttledReuse = geometrySame && lastHadBody && module.performanceMode()
+                && !module.isActiveDrag() && (nowUptime - lastRecordUptimeMs) < 32L;
+        if ((geometrySame && sceneValid && lastDrawingTime == drawingTime && lastFrameTime == frameTime)
+                || throttledReuse) {
             if (lastHadBody) {
                 everConsumedNodes.add(controlLn);
                 target.drawRenderNode(sceneNode);
@@ -423,6 +428,7 @@ final class SceneBackdrop {
         } finally {
             sceneNode.endRecording();
             recording = false;
+            lastRecordUptimeMs = android.os.SystemClock.uptimeMillis();
         }
 
         sceneW = w;

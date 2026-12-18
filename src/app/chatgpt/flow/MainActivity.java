@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Module settings, diagnostics, floating Liquid Glass bottom bar, and interactive optical sandbox. */
 public final class MainActivity extends Activity {
     private static final long TAB_DURATION = 320;
-    private static final String VERSION = "1.0.34-lg.1";
+    private static final String VERSION = "1.0.34-lg.2";
     private static final AtomicBoolean RESTARTING = new AtomicBoolean();
     private static final List<String> CONTROL_IDS = Arrays.asList(
             "enabled", "speed", "strength", "glass_enabled", "glass_blur", "glass_tint",
@@ -799,7 +799,7 @@ public final class MainActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         parent.addView(hint);
 
-        section(parent, "运行诊断", "严格白名单安全保护");
+        section(parent, "运行诊断", "智能版本校验与自动兼容");
         LinearLayout diag = card(parent);
         hookStatusValue = statusRow(diag, "LSPosed 注入状态", "检测中…");
         divider(diag);
@@ -847,25 +847,37 @@ public final class MainActivity extends Activity {
         }
 
         boolean supported = ComposeSymbols.isSupportedBuild(installedCode);
-        if (supported) {
-            versionStatusValue.setText(installedName + " (" + installedCode + ") · 已验证支持");
-            versionStatusValue.setTextColor(okColor);
-        } else {
-            versionStatusValue.setText(installedName + " (" + installedCode + ") · 未收录已停用");
-            versionStatusValue.setTextColor(warnColor);
-        }
-
         SharedPreferences diag = getSharedPreferences(SettingsProvider.DIAG_PREFS, 0);
         int hookBuild = diag.getInt("hook_build", -1);
         int matchedBuild = diag.getInt("matched_build", -1);
+        String compatMode = diag.getString("compat_mode", "");
         long hookTime = diag.getLong("hook_time", 0L);
-        if (hookTime > 0 && hookBuild == installedCode) {
-            if (hookBuild == matchedBuild && supported) {
-                hookStatusValue.setText("已激活 · 握手正常");
+        boolean activeHandshake = hookTime > 0 && hookBuild == installedCode;
+
+        if (supported) {
+            versionStatusValue.setText(installedName + " (" + installedCode + ") · 已验证完整适配");
+            versionStatusValue.setTextColor(okColor);
+        } else if (activeHandshake && "isomorphic".equals(compatMode) && matchedBuild > 0) {
+            versionStatusValue.setText(installedName + " (" + installedCode + ") · 符号一致自动放行");
+            versionStatusValue.setTextColor(okColor);
+        } else if (activeHandshake && "auto".equals(compatMode)) {
+            versionStatusValue.setText(installedName + " (" + installedCode + ") · 自动兼容兜底");
+            versionStatusValue.setTextColor(accent);
+        } else {
+            versionStatusValue.setText(installedName + " (" + installedCode + ") · 未收录（将自动兼容）");
+            versionStatusValue.setTextColor(warnColor);
+        }
+
+        if (activeHandshake) {
+            if ("auto".equals(compatMode)) {
+                hookStatusValue.setText("已激活 · 自动兼容模式（待完整适配）");
+                hookStatusValue.setTextColor(accent);
+            } else if ("isomorphic".equals(compatMode)) {
+                hookStatusValue.setText("已激活 · 复用 " + matchedBuild + " 映射");
                 hookStatusValue.setTextColor(okColor);
             } else {
-                hookStatusValue.setText("已注入 · 白名单拦截保护中");
-                hookStatusValue.setTextColor(warnColor);
+                hookStatusValue.setText("已激活 · 握手正常");
+                hookStatusValue.setTextColor(okColor);
             }
         } else {
             hookStatusValue.setText("待连接（重启 ChatGPT 后刷新）");
@@ -915,9 +927,11 @@ public final class MainActivity extends Activity {
             space(parent, 24);
         }
 
-        sectionLabel(parent, "性能、帧率与物理追光", "speed");
+        sectionLabel(parent, "性能节能与物理追光", "speed");
         LinearLayout perf = card(parent);
-        performanceModePicker(perf);
+        toggle(perf, "speed", "动态节能模式",
+                "开启后静止 0fps 休眠、GPU 静态缓存与按需刷新；关闭则保持静止流光流动与高刷原画",
+                FlowModule.PERFORMANCE_MODE_KEY, true);
         if (Build.VERSION.SDK_INT >= 33) {
             divider(perf);
             toggle(perf, "spark", "手机倾斜重力动态追光",
@@ -979,78 +993,6 @@ public final class MainActivity extends Activity {
         backupRow.updateViewLayout(importBtn, impLp);
         parent.addView(backupRow);
         note(parent, "无需存储权限，可直接复制 JSON 参数备份或分享给他人一键导入。");
-    }
-
-    private void performanceModePicker(LinearLayout parent) {
-        LinearLayout box = column();
-        box.setPadding(dp(20), dp(18), dp(20), dp(16));
-        LinearLayout header = row();
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(label("性能与帧率模式", 15, text, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView badge = label("", 11, accent, true);
-        badge.setPadding(dp(9), dp(4), dp(9), dp(4));
-        badge.setBackground(round(accentSoft, 10));
-        header.addView(badge);
-        box.addView(header);
-        space(box, 12);
-
-        LinearLayout track = row();
-        track.setPadding(dp(4), dp(4), dp(4), dp(4));
-        track.setBackground(round(subtle, 16));
-        final String[] titles = {"省电优先", "原画自适应", "始终 120Hz"};
-        final String[] badges = {"0fps 休眠", "7 波段原画", "全程满帧"};
-        final String[] descs = {
-                "推荐：保持清透液态质感，静止阅读 0fps 休眠不发烫、滑动 60fps、3 通道轻量色散。",
-                "均衡：静止 16fps 缓慢流光、滑动交互 120Hz、完整 7 波段光谱色散与色彩增强。",
-                "极致流畅：全程 120Hz 满帧渲染＋完整 7 波段光谱色散（高刷新率功耗相对较高）。"
-        };
-        final TextView[] options = new TextView[3];
-        final TextView caption = label("", 11, muted, false);
-
-        int initialMode = prefs.getBoolean(FlowModule.HIGH_REFRESH_KEY, false) ? 2
-                : (prefs.getBoolean(FlowModule.PERFORMANCE_MODE_KEY, true) ? 0 : 1);
-
-        final Runnable[] refreshRef = new Runnable[1];
-        final int[] selected = {initialMode};
-        refreshRef[0] = () -> {
-            int cur = selected[0];
-            badge.setText(badges[cur]);
-            caption.setText(descs[cur]);
-            for (int i = 0; i < 3; i++) {
-                boolean active = i == cur;
-                options[i].setTextColor(active ? 0xffffffff : muted);
-                options[i].setBackground(active ? round(accent, 12) : null);
-            }
-        };
-
-        for (int i = 0; i < 3; i++) {
-            final int mode = i;
-            TextView opt = label(titles[i], 12, muted, true);
-            opt.setGravity(Gravity.CENTER);
-            opt.setPadding(dp(6), dp(10), dp(6), dp(10));
-            opt.setFocusable(true);
-            opt.setOnClickListener(v -> {
-                if (selected[0] == mode) return;
-                selected[0] = mode;
-                prefs.edit()
-                        .putBoolean(FlowModule.PERFORMANCE_MODE_KEY, mode == 0)
-                        .putBoolean(FlowModule.HIGH_REFRESH_KEY, mode == 2)
-                        .apply();
-                getContentResolver().notifyChange(SettingsProvider.URI, null);
-                refreshRef[0].run();
-                if (preview != null) preview.invalidate();
-                if (liquidNav != null) liquidNav.invalidate();
-            });
-            options[i] = opt;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            if (i > 0) lp.leftMargin = dp(4);
-            track.addView(opt, lp);
-        }
-        box.addView(track, new LinearLayout.LayoutParams(-1, -2));
-        space(box, 10);
-        box.addView(caption);
-        refreshRef[0].run();
-        parent.addView(box, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void presetChip(LinearLayout row, String title, String subtitle, Runnable onClick) {
@@ -1144,6 +1086,16 @@ public final class MainActivity extends Activity {
         step(guide, "02", "选择作用域", "勾选「ChatGPT」");
         divider(guide);
         step(guide, "03", "重新打开应用", "在概览点击「重启 ChatGPT」，首次使用可允许 Root 或跳转详情页强行停止");
+        section(parent, "开源项目", "GitHub");
+        LinearLayout project = card(parent);
+        linkRow(project, "GitHub 项目主页", "dx101625/ChatGPT-Flow-LiquidGlass",
+                "https://github.com/dx101625/ChatGPT-Flow-LiquidGlass");
+        divider(project);
+        linkRow(project, "问题反馈与建议", "提交 Bug 或新版本适配请求（Issues）",
+                "https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/issues");
+        divider(project);
+        linkRow(project, "上游原项目致谢", "基于 NorthWolf8192/ChatGPT-Flow 深度演进",
+                "https://github.com/NorthWolf8192/ChatGPT-Flow");
         section(parent, "版本信息", null);
         LinearLayout versions = card(parent);
         info(versions, "模块版本", VERSION);
@@ -1269,6 +1221,9 @@ public final class MainActivity extends Activity {
         SharedPreferences.Editor edit = prefs.edit();
         if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
         else edit.putInt(key, (Integer) value);
+        if (key.equals(FlowModule.PERFORMANCE_MODE_KEY)) {
+            edit.putBoolean(FlowModule.HIGH_REFRESH_KEY, false);
+        }
         edit.apply();
         if (key.equals(ComposerOptics.TRANSPARENCY_KEY) || key.equals(ComposerOptics.REFRACTION_KEY)
                 || key.equals(ComposerOptics.DISPERSION_KEY) || key.equals(ComposerOptics.HIGHLIGHT_KEY)) {
@@ -1359,6 +1314,32 @@ public final class MainActivity extends Activity {
         out.putInt("page", page);
         out.putIntArray("offsets", offsets);
         super.onSaveInstanceState(out);
+    }
+
+    private void linkRow(LinearLayout parent, String title, String subtitle, String url) {
+        LinearLayout row = row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(15), dp(18), dp(15));
+        row.setBackground(buttonBackground(0x00000000, accentSoft, 18));
+        LinearLayout copy = column();
+        copy.addView(label(title, 14, text, true));
+        space(copy, 4);
+        copy.addView(label(subtitle, 11, muted, false));
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView arrow = label("↗", 15, accent, true);
+        arrow.setPadding(dp(10), 0, dp(2), 0);
+        row.addView(arrow);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> openUrl(url));
+        parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException | SecurityException error) {
+            Toast.makeText(this, "未找到可用的浏览器打开链接", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void step(LinearLayout parent, String number, String title, String subtitle) {

@@ -243,7 +243,8 @@ public final class ComposeSymbols {
             "g780#invoke ul61#invoke", "yz6#invoke s7l1#h", "wnd0 pex",
             "cim0#d pkm0#d", "bf71 hu71", "h0u u2u", "ob60 qj60",
             "dgc0 nmc0", "dgc0#t nmc0#u", "egc0 omc0",
-            "base_scaffold#b j3a#b");
+            "base_scaffold#b j3a#b",
+            "sidebar_sel#g rov#x", "sidebar_sel_caller#e amy#i");
 
     private static final Map<String, String> BUILD_2634224 = aliases(
             "g5i0 y3o0", "g5i0#C y3o0#A", "a1q baq", "k771 l7e1", "pib0 ptg0",
@@ -268,16 +269,27 @@ public final class ComposeSymbols {
             "cim0#d u5l0#b", "bf71 a571", "bf71#W0 a571#V0",
             "h0u u3s", "h0u#W0 u3s#V0", "ob60 tu40",
             "dgc0 l0b0", "dgc0#t l0b0#t", "egc0 m0b0",
-            "base_scaffold#b q0a#b", "tabbar_pill_elem umu0");
+            "base_scaffold#b q0a#b", "tabbar_pill_elem umu0",
+            "sidebar_sel#g hv61#g", "sidebar_sel_caller#e tw61#e");
 
     final int build;
+    final boolean autoDiscovered;
     private final ClassLoader loader;
     private final Map<String, String> names;
 
     private ComposeSymbols(ClassLoader loader, int build, Map<String, String> names) {
+        this(loader, build, names, false);
+    }
+
+    private ComposeSymbols(ClassLoader loader, int build, Map<String, String> names, boolean autoDiscovered) {
         this.loader = loader;
         this.build = build;
         this.names = names;
+        this.autoDiscovered = autoDiscovered;
+    }
+
+    boolean isAutoDiscovered() {
+        return autoDiscovered;
     }
 
     static ComposeSymbols select(ClassLoader loader) throws ReflectiveOperationException {
@@ -311,7 +323,11 @@ public final class ComposeSymbols {
         if (build2630717.matches()) return build2630717;
         ComposeSymbols build2630718 = new ComposeSymbols(loader, 2630718, BUILD_2630718);
         if (build2630718.matches()) return build2630718;
-        throw new ClassNotFoundException("No Compose mapping matched builds 2630709, 2630717, 2630718, 2631421, 2631424, 2631428, 2631431, 2631432, 2632100, 2632116, 2632128, 2632129, 2632815, 2633521 or 2634224");
+        Map<String, String> discovered = ComposeAutoDiscovery.discover(loader);
+        if (discovered != null && !discovered.isEmpty()) {
+            return new ComposeSymbols(loader, 0, Collections.unmodifiableMap(discovered), true);
+        }
+        throw new ClassNotFoundException("No Compose mapping matched builds 2630709..2634224 and auto-discovery failed");
     }
 
     boolean usesSharedGradient() {
@@ -333,9 +349,15 @@ public final class ComposeSymbols {
     private boolean matches() {
         try {
             Class<?> modifier = type("g5i0");
-            return modifier.isInterface()
-                    && modifier.isAssignableFrom(type("o500"))
-                    && modifier.getMethod(methodName("g5i0", "C"), modifier).getReturnType() == modifier;
+            if (!modifier.isInterface()
+                    || !modifier.isAssignableFrom(type("o500"))
+                    || modifier.getMethod(methodName("g5i0", "C"), modifier).getReturnType() != modifier) {
+                return false;
+            }
+            // Extra structural guard so relaxed isomorphic version matching stays crash-free.
+            Class<?> wrapper = type("ol2");
+            Field nativeCanvas = wrapper.getDeclaredField("a");
+            return android.graphics.Canvas.class.isAssignableFrom(nativeCanvas.getType());
         } catch (ReflectiveOperationException ignored) {
             return false;
         }

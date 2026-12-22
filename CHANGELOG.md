@@ -1,5 +1,19 @@
 # 更新记录
 
+## 1.0.35-lg.2
+
+- **扩展探索子页面全面液态玻璃升级与白底根除**：
+  - 覆盖底栏第四页全部 6 个子页面（**站点**、**资料空间**、**项目**、**定时任务**、**自定义**、**插件**），清除顶部导航栏白底块及滚动阴影，让动态流光无缝延伸至状态栏；
+  - 将子页面内文档与页面卡片（`LibraryFileCard` / `LibraryItemCard` / `LibraryPagePreviewCard` / `PagePreviewCard`）、定时任务卡片（`RedesignedScheduledAutomationCard`）、自定义分组设置卡片（`DotsCustomizeContent`）、插件目录卡片与已安装栏（`DirectoryCard` / `InstalledPluginsRail`）、站点卡片等统一升级为纯流光液态玻璃，并通过嵌套卡片去重消除预览区双层白底；
+  - 将各子页面底部搜索栏（`搜索插件` / `搜索任务` / `搜索项目` / `资料空间内搜索`）切换为纯流光液态玻璃，彻底消除列表滚动时正文文字透出遮挡占位符的问题；
+- **子页面顶部分类筛选栏同步横向滑动液态玻璃胶囊**：
+  - 将全应用共用 `PillTabRow` / `PagerPillTabRow` / `SiteTrafficAnalyticsRangeSelector` 的顶部分类选项（`推荐/收藏/全部`、`全部/我创建的/与你共享的`、`你拥有的/与你共享的`、`已开启/已暂停/已完成`、`全部聊天` 等）统一接入与底栏、Codex 顶栏一致的液态玻璃滑动胶囊链路，支持按住横向平滑拖动并自动切换到松手位置的选项；
+- **修复多行输入框收起键盘后的底部白条**：
+  - 修复输入文字并收起键盘后，扩展两行输入框后方残留 `~50dp` 横向白色渐变条（`#FCFCFC`）的问题；
+- **修复选中文字时系统浮动工具栏出现大面积毛玻璃遮挡**（感谢 [@xiezai-777](https://github.com/xiezai-777) 贡献 [PR #2](https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/pull/2)）：
+  - 在 `PopupWindow` 钩子中精准识别并跳过 Android 系统选字浮动工具栏（`floating_toolbar` 标签及 `TYPE_APPLICATION_ABOVE_SUB_PANEL` + 非裁剪远程工具栏），彻底消除长按选字时工具栏上方/下方出现大块毛玻璃遮挡正文的问题；
+  - `PopupWindow.dismiss()` 时同步移出内部跟踪表，避免设置刷新或切回前台时给已关闭/复用的窗口重新套用旧材质。
+
 ## 1.0.35-lg.1
 
 - **完整适配 ChatGPT `1.2026.349`（`2634919` & `2634921`）**：

@@ -35,6 +35,7 @@ final class GlassHooks {
     private static final int SIMPLE_DOT_HOST = 1 << 18;
     private static final int IMAGES_TAB_HOST = 1 << 19;
     private static final int DOT_ROOM_HOST = 1 << 20;
+    private static final int SEARCH_BAR_HOST = 1 << 21;
     private final FlowModule module;
     private final ClassLoader loader;
     private final ComposeSymbols symbols;
@@ -62,10 +63,11 @@ final class GlassHooks {
         final boolean inSimpleDot;
         final boolean inImagesTab;
         final boolean inDotRoom;
+        final boolean inSearchBar;
         CachedKind(Object chain, int kind, boolean sidebar, boolean inSettings,
                    boolean inTabBar, boolean inTabBarContent, boolean inCodexTopBar,
                    boolean inCodexHome, boolean inCodexHostSelector,
-                   boolean inSimpleDot, boolean inImagesTab, boolean inDotRoom) {
+                   boolean inSimpleDot, boolean inImagesTab, boolean inDotRoom, boolean inSearchBar) {
             this.chain = chain;
             this.kind = kind;
             this.sidebar = sidebar;
@@ -78,6 +80,7 @@ final class GlassHooks {
             this.inSimpleDot = inSimpleDot;
             this.inImagesTab = inImagesTab;
             this.inDotRoom = inDotRoom;
+            this.inSearchBar = inSearchBar;
         }
     }
     private static final class CachedRadii {
@@ -192,6 +195,7 @@ final class GlassHooks {
         boolean inSimpleDot;
         boolean inImagesTab;
         boolean inDotRoom;
+        boolean inSearchBar;
         Context previous;
         RectF injected;
         RectF composerPainted;
@@ -291,14 +295,11 @@ final class GlassHooks {
                 if ("MainTabBar".equals(tag) || "MainTabBarContent".equals(tag) || "MainTabBarLayout".equals(tag)) {
                     flags |= TAB_BAR_HOST | TAB_BAR_CONTENT;
                 }
-                if ("CodexRemoteHomeTopBar".equals(tag) || "CodexRemoteHomeTopBarContent".equals(tag)
+                if (tag != null && (tag.endsWith("TopBar") || tag.endsWith("TopAppBar")
+                        || tag.endsWith("TopBarContent")
                         || "CodexRemoteFloatingTopChrome".equals(tag) || "CodexRemoteTopChromeLayout".equals(tag)
-                        || "CodexRemoteProjectTopBar".equals(tag) || "CodexRemoteProjectTopBarContent".equals(tag)
-                        || "CodexRemoteNewThreadTopBar".equals(tag) || "CodexRemoteNewThreadTopBarContent".equals(tag)
-                        || "ConversationEditingTopBar".equals(tag) || "EditingTopBar".equals(tag)
-                        || "ExploreEditingTopBar".equals(tag) || "ExploreTopBar".equals(tag)
                         || "ExploreBar".equals(tag)
-                        || "OpaqueTopAppBar".equals(tag)) {
+                        || "SpacesHeader".equals(tag) || "LibraryAllHeader".equals(tag))) {
                     flags |= CODEX_TOP_BAR;
                 }
                 if ("CodexRemoteHomeScaffold".equals(tag) || "CodexRemoteHomeScaffoldContent".equals(tag)
@@ -308,7 +309,7 @@ final class GlassHooks {
                         || "CodexRemoteProjectThreadsScreen".equals(tag)) {
                     flags |= CODEX_HOME_HOST;
                 }
-                if ("CodexRemoteHomeHostSelector".equals(tag)) {
+                if (GlassPolicy.slidingPillRowTag(tag)) {
                     flags |= CODEX_HOST_SELECTOR;
                 }
                 if ("SimpleDotSurface".equals(tag) || "SimpleDotConversation".equals(tag)
@@ -331,8 +332,11 @@ final class GlassHooks {
                         || "BrainRoomBackdrop".equals(tag)) {
                     flags |= IMAGES_TAB_HOST | DOT_ROOM_HOST;
                 }
-                if (GlassPolicy.settingsTag(tag)) {
+                if (GlassPolicy.settingsTag(tag) || GlassPolicy.exploreSubpageTag(tag)) {
                     flags |= SETTINGS_HOST;
+                }
+                if (GlassPolicy.searchBarTag(tag)) {
+                    flags |= SEARCH_BAR_HOST;
                 }
                 result = flags | GlassPolicy.combine(result & ROLE_MASK, GlassPolicy.kind(tag));
             }
@@ -475,15 +479,21 @@ final class GlassHooks {
                                 track(c.node);
                                 handled=true;
                             }
-                        }else if(m.equals(rectangle) && (c.inTabBar || c.inImagesTab) && !c.inTabBarContent
-                                && !c.sidebar && !GlassPolicy.isMenu(kind) && kind!=GlassPolicy.INPUT && kind!=GlassPolicy.PILL
-                                && rect.width()>=c.width*0.85f && (viewportWidth<=0f || rect.width()>=viewportWidth*0.88f)
-                                && rect.height()<=130f*density
-                                && ((p.getStyle()==Paint.Style.FILL && p.getShader()!=null) || isNeutralSolidFill(p))){
-                            // Suppress full-width bottom navigation-bar white/gradient backing strips (y >= 82%)
-                            // inside MainTabBarHost and CalpicoConnectedRoom so Flow spans cleanly to the bottom edge.
+                        }else if(m.equals(rectangle) && !c.inTabBarContent
+                                && !c.sidebar && !GlassPolicy.isMenu(kind)
+                                && rect.width()>=c.width*0.85f
+                                && rect.height()<=240f*density
+                                && ((p.getStyle()==Paint.Style.FILL && p.getShader()!=null
+                                        && (viewportWidth<=0f || rect.width()>=viewportWidth*0.88f))
+                                    || (kind!=GlassPolicy.SETTINGS_CARD && isNeutralSolidFill(p)
+                                        && (viewportWidth<=0f || rect.width()>=viewportWidth*0.96f
+                                            || ((c.inTabBar || c.inImagesTab) && kind!=GlassPolicy.INPUT && kind!=GlassPolicy.PILL
+                                                && rect.width()>=viewportWidth*0.88f && rect.height()<=130f*density))))){
+                            // Suppress full-width bottom navigation-bar & expanded-composer fade/backing strips
+                            // (including the ~50dp vertical #FCFCFC gradient behind 2-row expanded composers after IME closes).
                             locate(c);
-                            if(viewportHeight>0f && c.y+rect.top>=viewportHeight*0.82f){
+                            float minTopRatio = (p.getShader() != null) ? 0.65f : 0.72f;
+                            if(viewportHeight>0f && c.y+rect.top>=viewportHeight*minTopRatio){
                                 track(c.node);
                                 handled=true;
                             }
@@ -537,24 +547,34 @@ final class GlassHooks {
                             handled=true;
                         }
                         if(!handled && m.equals(round) && c.inCodexHostSelector && isSolidFill(p)
-                                && rect.width()>=44f*density && rect.width()<=Math.max(360f*density,c.width*0.96f)
-                                && rect.height()>=28f*density && rect.height()<=60f*density
-                                && rx>=12f*density){
-                            // CodexRemoteHomeHostSelector sliding selection capsule (全部 / Cloud / Host):
-                            // render as a crystal Liquid Glass selector pill with live tilt/refraction when switching.
+                                && rect.width()>=34f*density && rect.width()<=Math.max(360f*density,c.width*0.96f)
+                                && rect.height()>=24f*density && rect.height()<=60f*density
+                                && rx>=10f*density){
+                            // Sliding pill tab row indicator (CodexRemoteHomeHostSelector / PillTabRow /
+                            // PagerPillTabRow / SiteTrafficAnalyticsRangeSelector): render as a crystal
+                            // Liquid Glass capsule with synchronized horizontal drag-to-select droplet.
                             int color=p.getColor();
                             int a=color>>>24;
                             int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;
                             boolean dark=Palette.isDark(base);
-                            boolean isIconTint=(!dark && r<40 && g<40 && b<40) || (dark && r>220 && g>220 && b>220);
-                            if(a>=120 && !isIconTint){
+                            boolean isIconTint=a>=180 && ((!dark && r<40 && g<40 && b<40) || (dark && r>220 && g>220 && b>220));
+                            if(a>=24 && !isIconTint){
                                 track(c.node);
-                                hostSelectorNodeRef=new WeakReference<>(c.node);
                                 ensureBackdrop(c);
                                 locate(c);
                                 long now=SystemClock.uptimeMillis();
                                 TabBarDragState hostDrag=module.hostSelectorDrag();
-                                hostDrag.updateDockBounds(originX+c.x,originY+c.y,originX+c.x+c.width,originY+c.y+c.height);
+                                if(hostSelectorNodeRef.get()!=c.node){
+                                    hostDrag.reset();
+                                    hostSelectorNodeRef=new WeakReference<>(c.node);
+                                }
+                                float dockLeft=originX+c.x;
+                                float dockRight=dockLeft+c.width;
+                                if(viewportWidth>0f){
+                                    dockLeft=Math.max(originX,dockLeft);
+                                    dockRight=Math.min(originX+viewportWidth,dockRight);
+                                }
+                                hostDrag.updateDockBounds(dockLeft,originY+c.y,dockRight,originY+c.y+c.height);
                                 float nativeScreenCx=originX+c.x+rect.centerX();
                                 float nativeScreenCy=originY+c.y+rect.centerY();
                                 hostDrag.observeNativePill(nativeScreenCx,nativeScreenCy,rect.width(),rect.height(),density,now);
@@ -577,7 +597,8 @@ final class GlassHooks {
                                             if(localCx-halfW<padX)localCx=padX+halfW;
                                             if(localCx+halfW>c.width-padX)localCx=c.width-padX-halfW;
                                         }
-                                        targetRect=new RectF(localCx-halfW,localCy-halfH,localCx+halfW,localCy+halfH);
+                                        tempDropletRect.set(localCx-halfW,localCy-halfH,localCx+halfW,localCy+halfH);
+                                        targetRect=tempDropletRect;
                                         targetRx=halfH;
                                         targetRy=halfH;
                                     }
@@ -600,6 +621,11 @@ final class GlassHooks {
                                     && rx>=14f*density){
                                 locate(c);
                                 if(c.y+rect.top<=96f*density)effectiveKind=GlassPolicy.BUTTON;
+                            }
+                            if(effectiveKind==GlassPolicy.SETTINGS_CARD && m.equals(rectangle)
+                                    && ((viewportWidth>0f && rect.width()>=viewportWidth*0.96f) || rect.height()>260f*density)){
+                                // Never paint full-bleed screen/list container wrappers as SETTINGS_CARD.
+                                effectiveKind=GlassPolicy.NONE;
                             }
                             if(GlassPolicy.eligible(effectiveKind,rect.width(),rect.height(),c.width,c.height,density,p.getColor(),Palette.isDark(base))){
                                 track(c.node);
@@ -1604,8 +1630,30 @@ final class GlassHooks {
                 boolean flowActive = c!=null && module.flowVisualsEnabled() && notRecording;
                 if(!glassActive && !flowActive && !(recording && c!=null && module.glassConfigured())) return chain.proceed();
                 Paint p=(Paint)nativePaint.get(chain.getArg(1));
-                // Fast-reject vector icons (ColorFilter/Shader/Stroke) in O(1) before walking LayoutNode tags or bounds.
-                if(p==null || p.getStyle()!=Paint.Style.FILL || p.getShader()!=null || p.getColorFilter()!=null) {
+                // Fast-reject stroke/colorFilter icons; allow gradient shader only for bottom fade scrims.
+                if(p==null || p.getStyle()!=Paint.Style.FILL || p.getColorFilter()!=null) {
+                    return chain.proceed();
+                }
+                if(p.getShader()!=null){
+                    if(notRecording && glassActive){
+                        Path sp=(Path)nativePath.get(chain.getArg(0));
+                        if(sp!=null && !sp.isInverseFillType()){
+                            int sRole=kind(c);
+                            if(!c.sidebar && !GlassPolicy.isMenu(sRole) && sRole!=GlassPolicy.SETTINGS_CARD && !c.inTabBarContent){
+                                RectF sRect=tempPathRect;
+                                sp.computeBounds(sRect,true);
+                                float d=module.glassDensity();
+                                if(sRect.width()>=c.width*0.85f && (viewportWidth<=0f || sRect.width()>=viewportWidth*0.88f)
+                                        && sRect.height()<=240f*d){
+                                    locate(c);
+                                    if(viewportHeight>0f && c.y+sRect.top>=viewportHeight*0.65f){
+                                        track(c.node);
+                                        return null;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     return chain.proceed();
                 }
                 if(recording){
@@ -1744,14 +1792,21 @@ final class GlassHooks {
     }
 
     private boolean isCodexTopBarBackdrop(Context c,RectF rect,Paint p,float density)throws Exception{
-        if((!c.inCodexTopBar && !c.inCodexHome && !(c.inSettings && !c.sidebar)) || !isSolidFill(p))return false;
+        if(!c.inCodexTopBar && !c.inCodexHome && !(c.inSettings && !c.sidebar))return false;
         if(rect.width()<c.width*0.85f || (viewportWidth>0f && rect.width()<viewportWidth*0.85f))return false;
         if(rect.height()<48f*density || rect.height()>240f*density)return false;
-        int color=p.getColor();
-        int minAlpha=(c.inSettings && !c.sidebar) ? 20 : 180;
-        if((color>>>24)<minAlpha)return false;
-        int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;
-        if(Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))>42)return false;
+        boolean hasGradient = p.getStyle()==Paint.Style.FILL && p.getShader()!=null && p.getColorFilter()==null;
+        if(!hasGradient){
+            if(!isSolidFill(p))return false;
+            int color=p.getColor();
+            int a=color>>>24;
+            int minAlpha=(c.inCodexTopBar || (c.inSettings && !c.sidebar)) ? 20 : 180;
+            if(a<minAlpha)return false;
+            int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;
+            if(Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))>42)return false;
+            boolean dark=Palette.isDark(base);
+            if(a>=180 && ((!dark && Math.min(r,Math.min(g,b))<165) || (dark && Math.max(r,Math.max(g,b))>95)))return false;
+        }
         locate(c);
         return c.y+rect.top<=40f*density;
     }
@@ -1790,6 +1845,7 @@ final class GlassHooks {
             c.inCodexTopBar=cached.inCodexTopBar;c.inCodexHome=cached.inCodexHome;
             c.inCodexHostSelector=cached.inCodexHostSelector;
             c.inSimpleDot=cached.inSimpleDot;c.inImagesTab=cached.inImagesTab;c.inDotRoom=cached.inDotRoom;
+            c.inSearchBar=cached.inSearchBar;
             return cached.kind;
         }
         Object cursor=node;int kind=GlassPolicy.NONE, ancestry=0;
@@ -1819,8 +1875,9 @@ final class GlassHooks {
         boolean inSimpleDot = (ancestry & SIMPLE_DOT_HOST) != 0;
         boolean inImagesTab = (ancestry & IMAGES_TAB_HOST) != 0;
         boolean inDotRoom = (ancestry & DOT_ROOM_HOST) != 0;
-        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome,inCodexHostSelector,inSimpleDot,inImagesTab,inDotRoom));
-        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;c.inCodexHostSelector=inCodexHostSelector;c.inSimpleDot=inSimpleDot;c.inImagesTab=inImagesTab;c.inDotRoom=inDotRoom;
+        boolean inSearchBar = (ancestry & SEARCH_BAR_HOST) != 0;
+        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome,inCodexHostSelector,inSimpleDot,inImagesTab,inDotRoom,inSearchBar));
+        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;c.inCodexHostSelector=inCodexHostSelector;c.inSimpleDot=inSimpleDot;c.inImagesTab=inImagesTab;c.inDotRoom=inDotRoom;c.inSearchBar=inSearchBar;
         return kind;
     }
     private float[] screenPosition(Object coordinator)throws Exception{
@@ -1872,7 +1929,7 @@ final class GlassHooks {
         // Skip unrounded rectangular wrapper boxes inside PILL scopes (e.g. outer bar tray around SettingsSearchBar).
         if (liquidRole == GlassPolicy.PILL && outline == null && rx <= 0f && ry <= 0f) return false;
         boolean composer = GlassPolicy.composerLens(liquidRole,rect.width(),rect.height(),density);
-        boolean menuPanel = GlassPolicy.isMenu(liquidRole)
+        boolean menuPanel = (GlassPolicy.isMenu(liquidRole) || liquidRole == GlassPolicy.SETTINGS_CARD)
                 && rect.width() >= 120f * density && rect.height() >= 72f * density;
         Context composerOwner = c;
         ComposerOptics optics = module.composerOptics();
@@ -1902,12 +1959,14 @@ final class GlassHooks {
             }
             if (!GlassPolicy.composerBackground(rect.width(),rect.height(),c.width,c.height,density,color)) return false;
         } else if (menuPanel && currentLayoutNode != null && GlassPolicy.duplicateComposerBacking(color, true)) {
-            // Prevent BottomSheet / AlertDialog / PopupMenuCard inner Surface + Column from stacking a second backing.
+            // Prevent BottomSheet / AlertDialog / PopupMenuCard / LibraryFileCard inner Surface + preview boxes
+            // from stacking a second opaque/frosted backing inside an already-glassified card.
             Object anc = parent.invoke(currentLayoutNode);
             for (int depth = 0; depth < 8 && anc != null; depth++) {
                 float[] ancSize = panelLenses.get(anc);
                 if (ancSize != null && Math.abs(rect.width() - ancSize[0]) < 14f * density
-                        && Math.abs(rect.height() - ancSize[1]) < 14f * density) {
+                        && (Math.abs(rect.height() - ancSize[1]) < 14f * density
+                            || (liquidRole == GlassPolicy.SETTINGS_CARD && rect.height() <= ancSize[1] + 14f * density))) {
                     return true;
                 }
                 anc = parent.invoke(anc);
@@ -1967,9 +2026,10 @@ final class GlassHooks {
             // 2. Actual full-height Sidebar drawers (tagged SIDEBAR_HOST, never floating + menus)
             // 3. Settings grouped cards & Settings top-bar buttons (eliminates 1s closing Sidebar dark scrim flash)
             // 4. Compact action buttons inside BottomSheets/Dialogs (prevents Work Composer bleeding into sheet buttons)
-            // 5. Dot/Calpico room top-bar buttons & name pill (prevents scrolled chat text from refracting through title/icons)
+            // 5. Dot/Calpico room top-bar buttons & name pill, plus bottom search bars (搜索插件/搜索项目/搜索任务/搜索设置)
+            //    so scrolled list text never refracts behind search placeholders or icons.
             final boolean includeBody = !autoMode && GlassPolicy.includeSceneBody(
-                    liquidRole, sidebarDrawer, inSettings, compactMenuControl, c.inDotRoom);
+                    liquidRole, sidebarDrawer, inSettings, compactMenuControl, c.inDotRoom || c.inSearchBar);
             if (c.node != null) {
                 if (includeBody) liveSceneNodes.put(c.node, Boolean.TRUE);
                 else liveSceneNodes.remove(c.node);
@@ -2000,7 +2060,8 @@ final class GlassHooks {
         float focusX = pressed ? touch.focus(screenLeft, rect.width()) : 0f;
         float focusY = pressed ? touch.focusY(screenTop, rect.height()) : 0f;
         boolean liveSceneSurface = c.node != null && Boolean.TRUE.equals(liveSceneNodes.get(c.node));
-        long cacheEpoch = (liquidRole != GlassPolicy.NONE && !pressed && c.node != null && !liveSceneSurface)
+        boolean activeMotion = pressed || (liquidRole == GlassPolicy.SELECTED_TAB && (press > 0.01f || Math.abs(tilt) > 0.01f));
+        long cacheEpoch = (liquidRole != GlassPolicy.NONE && !activeMotion && c.node != null && !liveSceneSurface)
                 ? 1L : 0L;
         LiquidGlassRenderer.CacheValidator liveValidator = null;
         if (liveSceneSurface && sceneBackdrop != null && !pressed

@@ -29,7 +29,7 @@ public final class GlassPolicy {
         if (tag.equals("WorkModeToggle") || tag.equals("TopBarPill") || tag.equals("PillSelector")) return SWITCH;
         if (inputTag(tag)) return INPUT;
         if (buttonTag(tag)) return BUTTON;
-        if (tag.equals("YouItemCard") || tag.endsWith("SettingsScreen") || tag.endsWith("SettingsContent")) return SETTINGS_CARD;
+        if (cardTag(tag)) return SETTINGS_CARD;
         return NONE;
     }
 
@@ -66,6 +66,8 @@ public final class GlassPolicy {
         return tag.equals("ConversationSearchBar") || tag.equals("ConversationSearchPill")
                 || tag.equals("SettingsSearchBar") || tag.equals("BottomSearchBar")
                 || tag.equals("BottomSearchBarLayout") || tag.equals("DirectorySearchEntry")
+                || tag.equals("PluginsDirectorySearchEntry") || tag.equals("ScheduledAutomationsSearchBar")
+                || tag.equals("SearchBar") || tag.equals("SimpleSearchBar")
                 || tag.equals("SuggestionPill") || tag.equals("BusinessProfileStarterPill")
                 || tag.equals("TaskPill") || tag.equals("AutomationTaskPill") || tag.equals("AutomationTaskPillImpl")
                 || tag.equals("ConversationComposerPill") || tag.equals("ConversationImageActionPill")
@@ -79,7 +81,86 @@ public final class GlassPolicy {
                 || tag.equals("ConversationBannerInfoCard") || tag.equals("ConversationBannerCard")
                 || tag.equals("ConversationBannerOutlinedCard") || tag.equals("ComposerTipBanner")
                 || tag.equals("ActionChip") || tag.equals("SystemHintChip") || tag.equals("SystemHintChipImpl")
-                || tag.equals("UpsellAssistChip");
+                || tag.equals("UpsellAssistChip")
+                || tag.equals("FilterChip") || tag.equals("SitesHomeTabs")
+                || tag.equals("LibraryBrowserCollectionTabs") || tag.equals("LibraryAllFolderFilters")
+                || tag.equals("ProjectListFilters") || tag.equals("ProjectHomeTabs")
+                || tag.equals("ListTabs") || tag.equals("Tabs")
+                || tag.equals("ScheduledAutomationsFilterTrigger");
+    }
+
+    public static boolean searchBarTag(String tag) {
+        return tag != null && (tag.contains("SearchBar") || tag.contains("SearchPill") || tag.contains("SearchEntry"));
+    }
+
+    public static boolean slidingPillRowTag(String tag) {
+        return "CodexRemoteHomeHostSelector".equals(tag)
+                || "PillTabRow".equals(tag)
+                || "PagerPillTabRow".equals(tag)
+                || "SiteTrafficAnalyticsRangeSelector".equals(tag);
+    }
+
+    public static boolean cardTag(String tag) {
+        if (tag == null) return false;
+        return tag.equals("YouItemCard")
+                || tag.endsWith("SettingsScreen") || tag.endsWith("SettingsContent")
+                || tag.equals("DotsCustomizeContent") || tag.equals("DotsCustomizeScreen")
+                || tag.equals("DotsConnectionsContent") || tag.equals("DotsConnectionsScreen")
+                || tag.equals("DotsBehaviorContent") || tag.equals("DotsDevicesContent")
+                || tag.equals("DotsLocationContent") || tag.equals("DotsLocationCard")
+                || tag.equals("DotsBrainContent") || tag.equals("DotsComputerScreenContent")
+                || tag.equals("DotsComputerRow") || tag.equals("DotsConnectionListItem")
+                || tag.equals("MemoryCustomInstructionsScreenContent")
+                || tag.equals("LibraryFileCard") || tag.equals("LibraryFileCardContent")
+                || tag.equals("LibraryItemCard") || tag.equals("LibraryPagePreviewCard")
+                || tag.equals("PagePreviewCard") || tag.equals("LibraryPageItem")
+                || tag.equals("CalpicoFileCard") || tag.equals("CalpicoFileCardContent")
+                || tag.equals("RecentFileCard")
+                || tag.equals("LibraryCollectionCardContent") || tag.equals("LibraryFileItem")
+                || tag.equals("LibraryAllItem") || tag.equals("LibraryDirectoryListItem")
+                || tag.equals("LibraryDirectoryListItemContent") || tag.equals("SpacesCatalogRow")
+                || tag.equals("SpacesListRow")
+                || tag.equals("RedesignedScheduledAutomationCard") || tag.equals("LegacyScheduledAutomationCard")
+                || tag.equals("RedesignedScheduledAutomationSuggestionCard")
+                || tag.equals("LegacyScheduledAutomationSuggestionCard")
+                || tag.equals("AutomationTaskCard") || tag.equals("AutomationTaskCardImpl")
+                || tag.equals("AutomationGoalCard") || tag.equals("ScheduledAutomationRow")
+                || tag.equals("ScheduledAutomationListRow")
+                || tag.equals("RedesignedScheduledAutomationsContent")
+                || tag.equals("LegacyScheduledAutomationsContent") || tag.equals("DotsScheduledContent")
+                || tag.equals("InstalledPluginsRail") || tag.equals("DirectoryCard")
+                || tag.equals("DirectoryCardContainer") || tag.equals("DirectoryCardWithInlineTitle")
+                || tag.equals("DirectoryCardWithThumbnail") || tag.equals("DirectoryListItem")
+                || tag.equals("DirectoryListItemContent") || tag.equals("DirectoryRow")
+                || tag.equals("DirectorySection") || tag.equals("ConnectPluginRow")
+                || tag.equals("PluginsDirectoryRootScaffold") || tag.equals("PluginsDirectoryScreen")
+                || tag.equals("PluginsDirectoryHomeScreen") || tag.equals("AppsDirectoryScreen")
+                || tag.equals("PersonalPluginListScreen")
+                || tag.equals("SitesEndResourceCard") || tag.equals("SitesEndResourceCardContent")
+                || tag.equals("SitesEndResourceCardImpl") || tag.equals("SitesScreenshotCardContent")
+                || tag.equals("SitesAccessGroupRow") || tag.equals("SitesAccessPersonRow")
+                || tag.equals("ProjectListItem") || tag.equals("ProjectListItemImpl")
+                || tag.equals("ProjectListProjectRow") || tag.equals("ExpandedProjectListItem");
+    }
+
+    public static boolean exploreSubpageTag(String tag) {
+        if (tag == null) return false;
+        return tag.equals("SitesHomeContent") || tag.equals("SitesHomeScreen")
+                || tag.equals("SpacesScaffold") || tag.equals("SpacesHomeContent") || tag.equals("SpacesHomeScreen")
+                || tag.equals("LibraryBrowserScreen") || tag.equals("LibraryBrowserContent") || tag.equals("LibraryContent")
+                || tag.equals("ProjectListScreenContent") || tag.equals("ProjectListScreen")
+                || tag.equals("RedesignedScheduledAutomationsContent")
+                || tag.equals("LegacyScheduledAutomationsContent")
+                || tag.equals("ScheduledAutomationsScreen") || tag.equals("DotsScheduledContent")
+                || tag.equals("DotsCustomizeContent") || tag.equals("DotsCustomizeScreen")
+                || tag.equals("DotsConnectionsContent") || tag.equals("DotsConnectionsScreen")
+                || tag.equals("DotsBehaviorContent") || tag.equals("DotsDevicesContent")
+                || tag.equals("DotsLocationContent") || tag.equals("DotsBrainContent")
+                || tag.equals("DotsComputerScreenContent")
+                || tag.equals("MemoryCustomInstructionsScreenContent")
+                || tag.equals("PluginsDirectoryRootScaffold") || tag.equals("PluginsDirectoryScreen")
+                || tag.equals("PluginsDirectoryHomeScreen") || tag.equals("AppsDirectoryScreen")
+                || tag.equals("PersonalPluginListScreen");
     }
 
     public static boolean buttonTag(String tag) {
@@ -117,7 +198,8 @@ public final class GlassPolicy {
                 || tag.equals("VisualizationExpansionButton")
                 || tag.equals("ComposerIconButton") || tag.equals("ComposerAttachButton")
                 || tag.equals("ComposerAttachmentsButton") || tag.equals("ComposerAttachmentsButtonImpl")
-                || tag.equals("ComposerDictationButton") || tag.equals("ComposerActionButton");
+                || tag.equals("ComposerDictationButton") || tag.equals("ComposerActionButton")
+                || tag.endsWith("TopBar") || tag.endsWith("TopAppBar");
     }
 
     public static boolean menuTag(String tag) {
@@ -218,8 +300,8 @@ public final class GlassPolicy {
     }
 
     public static boolean selected(int kind, float width, float height, float density, int color, boolean dark) {
-        return kind == SELECTED_TAB && width >= 48 * density && width <= 220 * density
-                && height >= 28 * density && height <= 64 * density;
+        return kind == SELECTED_TAB && width >= 34 * density && width <= 360 * density
+                && height >= 24 * density && height <= 64 * density;
     }
 
     public static boolean inject(String tag) {
@@ -272,6 +354,7 @@ public final class GlassPolicy {
         float coverage = kind == SWITCH ? .25f : kind == PILL ? .62f : .68f;
         if (width < scopeWidth * coverage || height < scopeHeight * .6f) return false;
         if (menu && width > 680 * density) return false;
+        if (kind == SETTINGS_CARD && width < 100 * density) return false;
         if (kind == PILL && (width < 44 * density || width > 640 * density)) return false;
         if (kind != INPUT && kind != PILL && !menu && (width > 280 * density || height > 88 * density)) return false;
         int a = color >>> 24;

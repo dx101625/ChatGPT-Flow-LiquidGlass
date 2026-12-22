@@ -199,7 +199,7 @@ final class TabBarDragState {
 
     private float dragVisualWidth(float nativeWidth, float density) {
         if (!variableWidthPill) return nativeWidth;
-        return Math.max(68f * density, Math.min(118f * density, nativeWidth));
+        return Math.max(56f * density, Math.min(118f * density, nativeWidth));
     }
 
     private float clampTrackX(float rawX, float density) {

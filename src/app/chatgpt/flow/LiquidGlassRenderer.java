@@ -7,8 +7,6 @@ import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
-import android.os.Looper;
-import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -20,6 +18,15 @@ final class LiquidGlassRenderer {
     interface BackdropRecorder {
         /** Records the live scene underneath [left, top, right, bottom] in backdrop coordinates. */
         boolean record(Canvas canvas, float left, float top, float right, float bottom);
+    }
+
+    interface CacheValidator {
+        /**
+         * Returns a non-zero epoch when the backdrop is unchanged and an existing GPU compositing layer
+         * can be reused directly without re-recording or re-running AGSL/blur; returns 0 when a fresh
+         * record is needed. After recording, returns the fresh non-zero epoch (or 0 if uncacheable).
+         */
+        long currentEpoch();
     }
 
     static final class OpticsParams {
@@ -80,6 +87,15 @@ final class LiquidGlassRenderer {
             "    if (liveBackdrop < 0.5 && depth >= bevel && materialOpacity <= 0.001 && abs(pressure) <= 0.005) {",
             "        return half4(0.0);",
             "    }",
+            "    float dDp = depth / max(density, 0.5);",
+            "    if (depth >= bevel && dDp >= 20.0 && abs(pressure) <= 0.005) {",
+            "        half4 sampled = content.eval(clamp(coord, sampleBounds.xy, sampleBounds.zw));",
+            "        half3 fallbackRgb = dark > 0.5 ? half3(0.11, 0.12, 0.15) : half3(0.96, 0.97, 0.99);",
+            "        half3 color = sampled.a < half(0.99) ? mix(fallbackRgb, sampled.rgb / max(sampled.a, half(0.001)), sampled.a) : sampled.rgb;",
+            "        color = mix(color, tint.rgb, tint.a);",
+            "        half outA = liveBackdrop > 0.5 ? half(cov) : half(cov * materialOpacity);",
+            "        return half4(color * outA, outA);",
+            "    }",
             "    float depthEffect = 0.22 + 0.14 * clamp(pressure, -0.2, 1.0);",
             "    float2 normal = refractionNormal(local, halfSize, rCorner, density * 2.0, depthEffect);",
             "    float wall = depth < bevel ? circleMap(clamp(1.0 - depth / max(bevel, 1.0), 0.0, 1.0)) : 0.0;",
@@ -109,7 +125,6 @@ final class LiquidGlassRenderer {
             "        color = clamp(mix(half3(half(lum)), color, half(1.0 + boost)), half3(0.0), half3(1.0));",
             "    }",
             "    color = mix(color, tint.rgb, tint.a);",
-            "    float dDp = depth / max(density, 0.5);",
             "    if (innerShadow > 0.001) {",
             "        float topMeniscus = exp(-dDp / 4.4) * (0.24 + 0.76 * max(-normal.y, 0.0)) * innerShadow;",
             "        half3 shadowTint = dark > 0.5 ? half3(0.55, 0.58, 0.66) : half3(0.83, 0.86, 0.92);",
@@ -144,10 +159,20 @@ final class LiquidGlassRenderer {
             "    return half4(color * outAlpha, outAlpha);",
             "}");
 
+    private static final ThreadLocal<RuntimeShader> SHARED_SHADER = new ThreadLocal<>();
+
+    private static RuntimeShader sharedShader() {
+        RuntimeShader s = SHARED_SHADER.get();
+        if (s == null) {
+            s = new RuntimeShader(SOURCE);
+            SHARED_SHADER.set(s);
+        }
+        return s;
+    }
+
     private static final class LensSurface {
         final RenderNode contentNode = new RenderNode("FlowLiquidLens");
         final RenderNode layerNode = new RenderNode("FlowLiquidLayer");
-        final RuntimeShader shader = new RuntimeShader(SOURCE);
 
         boolean initialized;
         float bx, by, bw, bh;
@@ -158,11 +183,20 @@ final class LiquidGlassRenderer {
         int tint;
         float pressure, tilt, tiltY, focus, focusY, opacity, rim, inner;
         int lastPadL, lastPadT, lastPadW, lastPadH;
+        float lastRectLeft, lastRectTop;
         long lastCacheEpoch;
+        boolean compositingLayer;
 
         LensSurface() {
-            contentNode.setClipToBounds(false);
-            layerNode.setClipToBounds(false);
+            contentNode.setClipToBounds(true);
+            layerNode.setClipToBounds(true);
+        }
+
+        void setCompositingCached(boolean enable) {
+            if (compositingLayer != enable) {
+                compositingLayer = enable;
+                layerNode.setUseCompositingLayer(enable, null);
+            }
         }
 
         boolean needsEffectUpdate(float nbx, float nby, float nbw, float nbh,
@@ -199,6 +233,7 @@ final class LiquidGlassRenderer {
             opacity = p.materialOpacity; rim = p.rimStrength; inner = p.innerShadow;
             initialized = true;
 
+            RuntimeShader shader = sharedShader();
             shader.setFloatUniform("bounds", nbx, nby, nbw, nbh);
             shader.setFloatUniform("sampleBounds", nsl, nst, nsr, nsb);
             shader.setFloatUniform("cornerRadii", tl, tr, br, bl);
@@ -234,38 +269,19 @@ final class LiquidGlassRenderer {
 
         void release() {
             initialized = false;
+            lastCacheEpoch = 0L;
+            setCompositingCached(false);
             contentNode.discardDisplayList();
             layerNode.discardDisplayList();
         }
     }
 
     private final Map<Object, LensSurface> surfaces = new WeakHashMap<>();
-    private final ArrayDeque<LensSurface> warmPool = new ArrayDeque<>(4);
     private final LensSurface defaultSurface = new LensSurface();
-    private boolean warmupScheduled;
 
     LiquidGlassRenderer() {
-        scheduleWarmup();
-    }
-
-    private void scheduleWarmup() {
-        if (warmupScheduled || warmPool.size() >= 3) return;
-        Looper looper = Looper.myLooper();
-        if (looper == null) return;
-        warmupScheduled = true;
-        looper.getQueue().addIdleHandler(() -> {
-            if (warmPool.size() < 3) {
-                try {
-                    warmPool.addLast(new LensSurface());
-                } catch (RuntimeException ignored) {
-                    warmupScheduled = false;
-                    return false;
-                }
-            }
-            if (warmPool.size() < 3) return true;
-            warmupScheduled = false;
-            return false;
-        });
+        // Compile the shared AGSL RuntimeShader once up front so tab switches & new controls cost 0ms.
+        sharedShader();
     }
 
     boolean draw(Canvas canvas, Object surfaceKey, RectF rect, float viewportWidth, float viewportHeight,
@@ -275,7 +291,23 @@ final class LiquidGlassRenderer {
 
     boolean draw(Canvas canvas, Object surfaceKey, RectF rect, float viewportWidth, float viewportHeight,
                  OpticsParams params, BackdropRecorder recorder, Path outline, long cacheEpoch) {
+        return draw(canvas, surfaceKey, rect, viewportWidth, viewportHeight, params, recorder, outline, cacheEpoch, Float.NaN, null);
+    }
+
+    boolean draw(Canvas canvas, Object surfaceKey, RectF rect, float viewportWidth, float viewportHeight,
+                 OpticsParams params, BackdropRecorder recorder, Path outline, long cacheEpoch, float stripMinLeft) {
+        return draw(canvas, surfaceKey, rect, viewportWidth, viewportHeight, params, recorder, outline, cacheEpoch, stripMinLeft, null);
+    }
+
+    boolean draw(Canvas canvas, Object surfaceKey, RectF rect, float viewportWidth, float viewportHeight,
+                 OpticsParams params, BackdropRecorder recorder, Path outline, long cacheEpoch,
+                 float stripMinLeft, CacheValidator cacheValidator) {
         if (!canvas.isHardwareAccelerated() || rect.isEmpty() || recorder == null) return false;
+        if (viewportWidth > 0f && viewportHeight > 0f
+                && (rect.right <= 1f || rect.left >= viewportWidth - 1f
+                        || rect.bottom <= 1f || rect.top >= viewportHeight - 1f)) {
+            return true;
+        }
         float halfWidth = rect.width() * 0.5f;
         float halfHeight = rect.height() * 0.5f;
         if (halfWidth < 1f || halfHeight < 1f) return false;
@@ -302,7 +334,8 @@ final class LiquidGlassRenderer {
                     Math.max(params.bevel, params.refractAmount) * 1.25f + params.blurPx * 2f,
                     22f * params.density));
         }
-        int padL = (int) Math.floor(rect.left - margin);
+        float effectiveLeft = !Float.isNaN(stripMinLeft) && stripMinLeft > rect.left ? stripMinLeft : rect.left;
+        int padL = (int) Math.floor(effectiveLeft - margin);
         int padT = (int) Math.floor(rect.top - margin);
         int padR = (int) Math.ceil(rect.right + margin);
         int padB = (int) Math.ceil(rect.bottom + margin);
@@ -326,25 +359,39 @@ final class LiquidGlassRenderer {
         float nbx = rect.centerX() - padL;
         float nby = rect.centerY() - padT;
         LensSurface surface = obtainSurface(surfaceKey);
+        long preEpoch = cacheValidator != null ? cacheValidator.currentEpoch() : cacheEpoch;
 
-        // Fast GPU DisplayList reuse: when a pure-Flow surface's geometry, optical parameters, and
-        // backdrop epoch are unchanged (e.g. cursor blinking, typing, scrolling static cards),
-        // skip both RenderNode recordings and AGSL shader re-rasterization completely!
-        if (cacheEpoch != 0L && surface != defaultSurface && surface.initialized
-                && surface.lastCacheEpoch == cacheEpoch
-                && surface.lastPadL == padL && surface.lastPadT == padT
-                && surface.lastPadW == padW && surface.lastPadH == padH
-                && surface.contentNode.hasDisplayList() && surface.layerNode.hasDisplayList()
-                && !surface.needsEffectUpdate(nbx, nby, halfWidth, halfHeight,
-                        safeMinX, safeMinY, safeMaxX, safeMaxY, tl, tr, br, bl, params, surface.liveBackdrop)) {
-            drawLayerNode(canvas, surface.layerNode, outline);
-            return true;
+        // Fast GPU DisplayList + compositing-layer reuse:
+        // - For pure-Flow surfaces (cacheValidator == null), allow smooth sub-pixel translation reuse during scroll.
+        // - For stationary live-scene surfaces (TAB_BAR, TopBar BUTTON/PILL with cacheValidator != null),
+        //   reuse the cached blurred/refracted GPU layer whenever SceneBackdrop hasn't re-recorded (<0.5px move).
+        if (preEpoch != 0L && surface != defaultSurface && surface.initialized
+                && surface.lastCacheEpoch == preEpoch
+                && Math.abs(surface.lastPadW - padW) <= 1 && Math.abs(surface.lastPadH - padH) <= 1
+                && surface.contentNode.hasDisplayList() && surface.layerNode.hasDisplayList()) {
+            float fdx = rect.left - surface.lastRectLeft;
+            float fdy = rect.top - surface.lastRectTop;
+            float maxShift;
+            if (cacheValidator != null) {
+                maxShift = 0.5f;
+            } else {
+                int stagger = (System.identityHashCode(surfaceKey) & 31);
+                maxShift = params.powerSave ? (72f + stagger) : (24f + (stagger * 0.5f));
+            }
+            if (Math.abs(fdx) <= maxShift && Math.abs(fdy) <= maxShift
+                    && !surface.needsEffectUpdate(surface.bx, surface.by, halfWidth, halfHeight,
+                            surface.sl, surface.st, surface.sr, surface.sb,
+                            tl, tr, br, bl, params, surface.liveBackdrop)) {
+                drawLayerNode(canvas, surface.layerNode, outline, fdx, fdy);
+                return true;
+            }
         }
 
         surface.contentNode.setPosition(0, 0, padW, padH);
         boolean liveBackdrop;
         Canvas rec = surface.contentNode.beginRecording(padW, padH);
         try {
+            rec.clipRect(0, 0, padW, padH);
             rec.drawColor(params.dark ? 0xff1c1e26 : 0xfff5f7fb);
             rec.translate(-padL, -padT);
             liveBackdrop = recorder.record(rec, padL, padT, padR, padB);
@@ -359,6 +406,10 @@ final class LiquidGlassRenderer {
                     safeMinX, safeMinY, safeMaxX, safeMaxY, tl, tr, br, bl, params, liveBackdrop);
         }
 
+        long postEpoch = cacheValidator != null ? cacheValidator.currentEpoch() : cacheEpoch;
+        boolean allowLayerCache = postEpoch != 0L && surface != defaultSurface
+                && (long) padW * (long) padH <= 900_000L;
+        surface.setCompositingCached(allowLayerCache);
         surface.layerNode.setPosition(padL, padT, padR, padB);
         Canvas layerCanvas = surface.layerNode.beginRecording(padW, padH);
         try {
@@ -370,17 +421,20 @@ final class LiquidGlassRenderer {
         surface.lastPadT = padT;
         surface.lastPadW = padW;
         surface.lastPadH = padH;
-        surface.lastCacheEpoch = cacheEpoch;
+        surface.lastRectLeft = rect.left;
+        surface.lastRectTop = rect.top;
+        surface.lastCacheEpoch = postEpoch;
 
-        drawLayerNode(canvas, surface.layerNode, outline);
+        drawLayerNode(canvas, surface.layerNode, outline, 0f, 0f);
         return true;
     }
 
-    private static void drawLayerNode(Canvas canvas, RenderNode layerNode, Path outline) {
-        if (outline != null) {
+    private static void drawLayerNode(Canvas canvas, RenderNode layerNode, Path outline, float dx, float dy) {
+        if (outline != null || dx != 0f || dy != 0f) {
             int save = canvas.save();
             try {
-                canvas.clipPath(outline);
+                if (outline != null) canvas.clipPath(outline);
+                if (dx != 0f || dy != 0f) canvas.translate(dx, dy);
                 canvas.drawRenderNode(layerNode);
             } finally {
                 canvas.restoreToCount(save);
@@ -394,18 +448,16 @@ final class LiquidGlassRenderer {
         if (key == null) return defaultSurface;
         LensSurface surface = surfaces.get(key);
         if (surface == null) {
-            surface = warmPool.pollFirst();
-            if (surface == null) surface = new LensSurface();
+            surface = new LensSurface();
             surfaces.put(key, surface);
-            scheduleWarmup();
         }
         return surface;
     }
 
     void reset() {
         for (LensSurface surface : surfaces.values()) {
-            if (surface != null) surface.initialized = false;
+            if (surface != null) surface.release();
         }
-        defaultSurface.initialized = false;
+        defaultSurface.release();
     }
 }

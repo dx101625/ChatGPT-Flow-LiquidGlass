@@ -12,7 +12,7 @@
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases/latest">
     <img src="https://img.shields.io/github/v/release/dx101625/ChatGPT-Flow-LiquidGlass?style=for-the-badge&color=6366f1&label=Release" alt="Latest Release" />
   </a>
-  <img src="https://img.shields.io/badge/ChatGPT-1.2026.342%20(2634224)-10a37f?style=for-the-badge&logo=openai&logoColor=white" alt="ChatGPT Version" />
+  <img src="https://img.shields.io/badge/ChatGPT-1.2026.349%20(2634921)-10a37f?style=for-the-badge&logo=openai&logoColor=white" alt="ChatGPT Version" />
   <img src="https://img.shields.io/badge/Android-12L%2B%20%7C%20AGSL%2013%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Android 12L+" />
   <img src="https://img.shields.io/badge/LSPosed-API%20102-8b5cf6?style=for-the-badge" alt="LSPosed API 102" />
   <a href="LICENSE">
@@ -71,7 +71,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>⚡ 动态节能与深度 GPU 缓存</h3>
-      整合为单一 <strong>动态节能模式</strong> 开关，叠加 GPU <code>LensSurface</code> 显示列表缓存、静态/实时节点分层失效与 32ms 非拖拽滚动录制节流；切后台自动暂停，零后台耗电。
+      整合为单一 <strong>动态节能模式</strong> 开关，结合单进程共享 <code>RuntimeShader</code>、AGSL 平坦区快速路径、持久化 GPU 合成层缓存、视口离屏裁剪与 48ms 非拖拽节流；切后台自动暂停，兼顾 120Hz 顺滑与超低功耗。
     </td>
     <td width="50%" valign="top">
       <h3>🧭 360° 重力追光 & 配置备份</h3>
@@ -88,7 +88,7 @@
 | :--- | :--- |
 | **Android 版本** | Android 12L（API 32）及以上；**液态玻璃需 Android 13（API 33）及以上** |
 | **Xposed 框架** | 支持现代 `libxposed` API 102 的 LSPosed |
-| **适配 ChatGPT** | `1.2026.342`（`2634224`）、`1.2026.335`（`2633521`）、`1.2026.328`（`2632815`）、`1.2026.321`（`2632100` / `2632116` / `2632128` / `2632129`）、`1.2026.314`（`2631421`–`2631432`）、`1.2026.307`（`2630709`–`2630718`） |
+| **适配 ChatGPT** | `1.2026.349`（`2634919` / `2634921`）、`1.2026.342`（`2634224`）、`1.2026.335`（`2633521`）、`1.2026.328`（`2632815`）、`1.2026.321`（`2632100` / `2632116` / `2632128` / `2632129`）、`1.2026.314`（`2631421`–`2631432`）、`1.2026.307`（`2630709`–`2630718`） |
 | **目标作用域** | `com.openai.chatgpt` |
 | **模块包名** | `io.github.dx101625.chatgptflow.liquidglass`（可与原版共存；首次启动自动迁移旧版设置） |
 

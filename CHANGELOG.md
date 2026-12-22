@@ -1,5 +1,21 @@
 # 更新记录
 
+## 1.0.35-lg.1
+
+- **完整适配 ChatGPT `1.2026.349`（`2634919` & `2634921`）**：
+  - 新增 `BUILD_2634921` 并修复 `BUILD_2634919` 全套 Compose 符号映射（修正 `LayoutNode` 活跃 modifier 字段与拆分后的双具体阴影绘制类 `ob60` / `ob60_alt`），两版均通过全量 DEX 字节码校验（`159/159`）与真机全页面实测 0 报错；
+  - 增强未适配新版自动发现（`ComposeAutoDiscovery`）：支持 1–3 跳 BFS 自动解析 `AndroidCanvas`、优先锁定 `LayoutNode` 活跃 modifier 字段、扩展坐标转换方法候选集，提升未来版本零配置兜底稳定性；
+  - 彻底清除 `1.2026.349` 扩展探索页（`ExploreBar`）与设置页（`SettingsScreen`）顶部滚动时残留的白底块及 `GraphicsLayer` 横向阴影隔断；
+- **引擎级渲染性能重构（零画质妥协）**：
+  - **显存与 GPU 渲染优化**：为 `LiquidGlassRenderer` 离屏节点启用严格边界裁剪与离屏视口裁剪（收起态侧边栏不再占用多块 `12.94 MB` 显存），纯流光控件改走裁剪绘制 `FlowRenderer#drawClipped`；新增 AGSL 平坦中心区快速路径，跳过卡片与大面板内部约 85–95% 像素的冗余折射/色散计算；
+  - **单进程共享 `RuntimeShader` 与 `LiquidGlassRenderer`**：全局仅编译一次 AGSL 着色器并跨全部 Tab 共享同一套渲染器与流光时钟，彻底消除切换底栏时的 Shader 编译卡顿与流光相位跳变；
+  - **GPU 合成层缓存与智能失效**：为纯流光卡片启用持久化 GPU 合成层 + 错峰滑移复用，为底栏（`TAB_BAR`）与顶栏按钮接入基于 `SceneBackdrop` 版本纪元（`sceneVersion`）的实时缓存验证，区分普通点击切 Tab 与真实横向拖拽，普通点击时仅刷新选中水滴胶囊；
+  - **UI 线程与反射去热化**：移除热绘制循环上 4 处会强制回退 ART 解释器的 `deoptimize`，缓存 `SceneBackdrop` 消费分支、Chrome 子树判定（跳过大列表）与阴影判定，消除 `ol2` 热路径与 `getLocationOnScreen` 冗余开销；
+  - 真机实测：设置页连续滑动掉帧率由 `98.55%` 降至 `6.67%`（50th `18ms → 11ms`、GPU `12ms → 8ms`），底栏连续切换 GPU 90th/95th 由 `16ms/20ms` 降至 `11–13ms/13–14ms`，Skia 离屏临时显存大幅降低 50–85%；
+- **彻底根除底栏切换与后台切回偶发“白底/透色”问题**：
+  - 切 Tab 与多 Scaffold 共存时改用非破坏性 `SceneBackdrop` 切换，不再清空仍被屏幕上按钮/底栏引用的 `DisplayList`；
+  - 同步拦截 `SceneBackdrop` 录制期间访问到的脏控件 `GraphicsLayer` 并在录制完成后立即安排重绘，杜绝输入框、顶栏按钮或底栏被烘焙为原生纯白底。
+
 ## 1.0.34-lg.2
 
 - **侧边栏当前选中会话 · 自适应标题宽度液态玻璃胶囊**：

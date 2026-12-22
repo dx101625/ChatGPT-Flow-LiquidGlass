@@ -50,6 +50,7 @@ public final class GlassPolicy {
                 || tag.equals("VoiceNoteComposerPanel") || tag.equals("VoiceNoteComposerPanelImpl")
                 || tag.equals("WritingBlockFollowUpComposer") || tag.equals("WritingBlockMagicEditComposer")
                 || tag.equals("ThemePreviewComposer")
+                || tag.equals("BrowserInput")
                 || tag.equals("MultilineComposerTextFieldContent") || tag.equals("MultilineComposerTextFieldContentImpl");
     }
 
@@ -68,7 +69,7 @@ public final class GlassPolicy {
                 || tag.equals("ComposerAttachmentCard") || tag.equals("ComposerAttachmentCardImpl")
                 || tag.equals("ComposerEyebrowSurface") || tag.equals("ComposerEyebrowBanner")
                 || tag.equals("ConversationBannerInfoCard") || tag.equals("ConversationBannerCard")
-                || tag.equals("ConversationBannerOutlinedCard")
+                || tag.equals("ConversationBannerOutlinedCard") || tag.equals("ComposerTipBanner")
                 || tag.equals("ActionChip") || tag.equals("SystemHintChip") || tag.equals("SystemHintChipImpl")
                 || tag.equals("UpsellAssistChip");
     }
@@ -85,6 +86,7 @@ public final class GlassPolicy {
                 || tag.equals("ActivityDetailTopBar") || tag.equals("BusinessDetailsTopBar")
                 || tag.equals("SecurityDetailTopBar")
                 || tag.equals("SkillsDetailsTopBar") || tag.equals("WritingBlockEditTopBar")
+                || tag.equals("WritingBlockEditorToolbar")
                 || tag.equals("CalpicoAnswerExpansionTopBar")
                 || tag.equals("CodexRemoteHomeTopBar") || tag.equals("CodexRemoteHomeTopBarContent")
                 || tag.equals("CodexRemoteNewThreadTopBar") || tag.equals("CodexRemoteNewThreadTopBarContent")

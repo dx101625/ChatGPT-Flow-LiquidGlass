@@ -15,9 +15,11 @@ import android.util.Log;
 
 public final class FlowRenderer {
     private static final float[] FALLOFF = {0f, .48f, .78f, 1f};
+    private static final long PROCESS_START = SystemClock.uptimeMillis();
+    private static LiquidGlassRenderer sharedLiquid;
+    private static boolean sharedLiquidUnavailable;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Matrix translation = new Matrix();
-    private final long start = SystemClock.uptimeMillis();
     private final Glow[] glows = {
         new Glow(.25f, .16f, .38f, .16f, .56f, .83f, .1f),
         new Glow(.81f, .38f, .37f, .24f, .50f, 1.07f, .3f),
@@ -27,8 +29,6 @@ public final class FlowRenderer {
     private LinearGradient background;
     private BackdropBlur blur;
     private boolean blurUnavailable;
-    private LiquidGlassRenderer liquid;
-    private boolean liquidUnavailable;
     private RenderNode sceneCache;
     private boolean sceneCacheDirty = true;
     private long backdropEpoch = 1L;
@@ -79,6 +79,18 @@ public final class FlowRenderer {
         drawScene(canvas, 0, 0, w, h);
     }
 
+    void drawClipped(Canvas canvas, float left, float top, float right, float bottom,
+                     float w, float h, int base, int original, boolean enabled,
+                     int speed, int intensity, long time) {
+        if (w <= 0 || h <= 0 || right <= left || bottom <= top) return;
+        if (!enabled || intensity == 0) {
+            fill(canvas, left, top, right, bottom, original);
+            return;
+        }
+        prepare(w, h, base, intensity, time, speed);
+        drawScene(canvas, left, top, right, bottom);
+    }
+
     // The canvas is already clipped to the surface and translated to backdrop coordinates.
     void drawGlass(Canvas canvas, RectF bounds, float w, float h, int base, int intensity,
                    long time, int speed, float radius) {
@@ -113,32 +125,53 @@ public final class FlowRenderer {
     boolean drawLiquid(Canvas canvas, Object surfaceKey, RectF bounds, float w, float h, int base, int intensity,
                        long time, int speed, LiquidGlassRenderer.OpticsParams params,
                        LiquidGlassRenderer.BackdropRecorder recorder, Path outline, long cacheEpoch) {
-        if (Build.VERSION.SDK_INT < 33 || liquidUnavailable) return false;
+        return drawLiquid(canvas, surfaceKey, bounds, w, h, base, intensity, time, speed,
+                params, recorder, outline, cacheEpoch, Float.NaN);
+    }
+
+    boolean drawLiquid(Canvas canvas, Object surfaceKey, RectF bounds, float w, float h, int base, int intensity,
+                       long time, int speed, LiquidGlassRenderer.OpticsParams params,
+                       LiquidGlassRenderer.BackdropRecorder recorder, Path outline, long cacheEpoch, float stripMinLeft) {
+        return drawLiquid(canvas, surfaceKey, bounds, w, h, base, intensity, time, speed,
+                params, recorder, outline, cacheEpoch, stripMinLeft, null);
+    }
+
+    boolean drawLiquid(Canvas canvas, Object surfaceKey, RectF bounds, float w, float h, int base, int intensity,
+                       long time, int speed, LiquidGlassRenderer.OpticsParams params,
+                       LiquidGlassRenderer.BackdropRecorder recorder, Path outline, long cacheEpoch,
+                       float stripMinLeft, LiquidGlassRenderer.CacheValidator cacheValidator) {
+        if (Build.VERSION.SDK_INT < 33 || sharedLiquidUnavailable) return false;
         try {
             if (intensity > 0) prepare(w, h, base, intensity, time, speed);
-            boolean firstDraw = liquid == null;
-            if (firstDraw) liquid = new LiquidGlassRenderer();
+            boolean firstDraw = sharedLiquid == null;
+            if (firstDraw) sharedLiquid = new LiquidGlassRenderer();
             LiquidGlassRenderer.BackdropRecorder actualRecorder = recorder != null ? recorder
                     : (rec, left, top, right, bottom) -> {
-                        drawAt(rec, w, h, base, base, intensity > 0, speed, intensity, time);
+                        drawClipped(rec, left, top, right, bottom, w, h, base, base, intensity > 0, speed, intensity, time);
                         return true;
                     };
-            long effectiveEpoch = cacheEpoch > 0L ? (cacheEpoch ^ (backdropEpoch * 31L) ^ (intensity > 0 ? 1L : 2L)) : 0L;
-            if (!liquid.draw(canvas, surfaceKey, bounds, w, h, params, actualRecorder, outline, effectiveEpoch)) {
+            long flowMix = (backdropEpoch * 31L) ^ (intensity > 0 ? 1L : 2L) ^ ((long) base << 17);
+            long effectiveEpoch = cacheEpoch > 0L ? (cacheEpoch ^ flowMix) : 0L;
+            LiquidGlassRenderer.CacheValidator mixedValidator = cacheValidator == null ? null : () -> {
+                long e = cacheValidator.currentEpoch();
+                return e == 0L ? 0L : (e ^ flowMix);
+            };
+            if (!sharedLiquid.draw(canvas, surfaceKey, bounds, w, h, params, actualRecorder, outline,
+                    effectiveEpoch, stripMinLeft, mixedValidator)) {
                 return false;
             }
             if (firstDraw) Log.i("FlowLiquidGlass", "Apple clear liquid glass lens rendered");
             return true;
         } catch (LinkageError | RuntimeException error) {
-            liquidUnavailable = true;
-            liquid = null;
+            sharedLiquidUnavailable = true;
+            sharedLiquid = null;
             Log.w("FlowLiquidGlass", "Liquid glass unavailable, using frosted material", error);
             return false;
         }
     }
 
     void resetLiquid() {
-        if (liquid != null) liquid.reset();
+        if (sharedLiquid != null) sharedLiquid.reset();
         sceneCache = null;
         sceneCacheDirty = true;
         backdropEpoch++;
@@ -180,7 +213,7 @@ public final class FlowRenderer {
         }
         if (phaseTime == time && phaseSpeed == speed) return;
         long duration = Palette.durationMs(speed);
-        for (Glow glow : glows) glow.move(w, h, time - start, duration, translation);
+        for (Glow glow : glows) glow.move(w, h, time - PROCESS_START, duration, translation);
         phaseTime = time;
         phaseSpeed = speed;
         sceneCacheDirty = true;

@@ -110,6 +110,20 @@ final class GlassRenderer {
                  boolean sidebarDrawer, float pressure, float tilt, float tiltY, float focus, float focusY,
                  ComposerOptics optics, boolean frosted, boolean powerSave,
                  LiquidGlassRenderer.BackdropRecorder recorder, long cacheEpoch) {
+        return draw(canvas, surfaceKey, rect, rx, ry, nodeX, nodeY, backdrop, viewportWidth, viewportHeight,
+                base, sourceColor, speed, strength, frameTime, density, blurDp, opacity, selected, outline,
+                customRadii, liquidRole, sidebarDrawer, pressure, tilt, tiltY, focus, focusY, optics, frosted,
+                powerSave, recorder, cacheEpoch, null);
+    }
+
+    boolean draw(Canvas canvas, Object surfaceKey, RectF rect, float rx, float ry, float nodeX, float nodeY,
+                 FlowRenderer backdrop, float viewportWidth, float viewportHeight, int base,
+                 int sourceColor, int speed, int strength, long frameTime, float density,
+                 int blurDp, int opacity, boolean selected, Path outline, float[] customRadii, int liquidRole,
+                 boolean sidebarDrawer, float pressure, float tilt, float tiltY, float focus, float focusY,
+                 ComposerOptics optics, boolean frosted, boolean powerSave,
+                 LiquidGlassRenderer.BackdropRecorder recorder, long cacheEpoch,
+                 LiquidGlassRenderer.CacheValidator cacheValidator) {
         if (!canvas.isHardwareAccelerated() || rect.isEmpty() || backdrop == null
                 || viewportWidth <= 0 || viewportHeight <= 0) return false;
         float radius = Math.max(0, blurDp * density);
@@ -335,7 +349,7 @@ final class GlassRenderer {
 
                 Path clipOutline = outline != null ? path : null;
                 if (backdrop.drawLiquid(canvas, surfaceKey, shape, viewportWidth, viewportHeight, base,
-                        strength, frameTime, speed, p, recorder, clipOutline, cacheEpoch)) {
+                        strength, frameTime, speed, p, recorder, clipOutline, cacheEpoch, Float.NaN, cacheValidator)) {
                     return true;
                 }
                 if (modeTrack) {

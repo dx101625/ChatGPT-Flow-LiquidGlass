@@ -215,10 +215,14 @@ public final class FlowModule extends XposedModule {
                         return Boolean.TRUE;
                     }
                     int action = event.getActionMasked();
-                    if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
-                        scrollWatchUntil = Math.max(scrollWatchUntil, now + 240);
+                    boolean needsWatch = glass != null && glass.hasLiveSceneNodes();
+                    if (needsWatch && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
+                        scrollWatchUntil = Math.max(scrollWatchUntil, now + 220);
                     }
-                    schedule();
+                    if (needsWatch || glassPress.animating(now) || tabBarDrag.animating(now)
+                            || hostSelectorDrag.animating(now)) {
+                        schedule();
+                    }
                 }
                 return chain.proceed();
             });
@@ -514,6 +518,9 @@ public final class FlowModule extends XposedModule {
                 || "SpacesScaffold".equals(tag)
                 || "LibraryBrowserScreen".equals(tag)
                 || "ImagesTabScreen".equals(tag)
+                || "ImagesTabContent".equals(tag)
+                || "DiscoverScreen".equals(tag)
+                || "MainScreenContent".equals(tag)
                 || "ProjectListScreenContent".equals(tag)
                 || "PluginsDirectoryRootScaffold".equals(tag)
                 || "SkillsDirectoryHomeScreen".equals(tag)
@@ -621,9 +628,6 @@ public final class FlowModule extends XposedModule {
             scheduled = false;
             if (!renderSession.isResumed() || !versionOk) return;
             long now = SystemClock.uptimeMillis();
-            if (glass != null && liquidGlassConfigured() && glass.pollScrollMotion()) {
-                scrollWatchUntil = Math.max(scrollWatchUntil, now + 240);
-            }
             boolean interactive = liquidGlassConfigured()
                     && (glassPress.animating(now) || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
                             || now < scrollWatchUntil || gravityTilt.animating(now));
@@ -631,10 +635,17 @@ public final class FlowModule extends XposedModule {
                     || (interactive && !performanceMode);
             boolean pacedInteractive = interactive && performanceMode && !highRefreshRate;
             boolean slowFlow = enabled && strength > 0 && !performanceMode;
-            long minIntervalMs = fullRate ? 0L : pacedInteractive ? 15L : 60L;
+            long minIntervalMs = fullRate ? 0L : pacedInteractive ? 30L : 60L;
             if (minIntervalMs > 0L && (pacedInteractive || slowFlow) && now - lastFlowFrameMs < minIntervalMs) {
                 schedule();
                 return;
+            }
+            boolean scrollMoved = glass != null && liquidGlassConfigured() && glass.pollScrollMotion();
+            if (scrollMoved) {
+                scrollWatchUntil = Math.max(scrollWatchUntil, now + 220);
+                interactive = true;
+                pacedInteractive = performanceMode && !highRefreshRate;
+                fullRate = fullRate || !performanceMode;
             }
             if (!fullRate && !pacedInteractive && !slowFlow) {
                 return;
@@ -645,7 +656,7 @@ public final class FlowModule extends XposedModule {
             if (flowMoved) {
                 redraw();
             }
-            if (glass != null && glassFrameActive()) glass.frame(animationTime, flowMoved);
+            if (glass != null && glassFrameActive()) glass.frame(animationTime, flowMoved, scrollMoved);
             if (imeWindow.isActive()) {
                 if (!imeCompatActive()) requestImeUpdate();
                 else imeWindow.redraw(latestChatBase, speed, strength);
@@ -785,10 +796,10 @@ public final class FlowModule extends XposedModule {
     GravityTilt gravityTilt() { return gravityTilt; }
     boolean performanceMode() { return performanceMode; }
     boolean isActiveDrag() {
-        long now = SystemClock.uptimeMillis();
-        return tabBarDrag.isPressedOrDragging() || hostSelectorDrag.isPressedOrDragging()
-                || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
-                || glassPress.animating(now);
+        return tabBarDrag.isDragging() || hostSelectorDrag.isDragging();
+    }
+    void postMain(Runnable task) {
+        if (task != null) handler.post(task);
     }
     boolean isAutoDiscoveredBuild() { return symbols != null && symbols.isAutoDiscovered(); }
     boolean footerFrostedConfigured(){return renderSession.visualsAllowed(enabled,footerFrosted,versionOk);}

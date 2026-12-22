@@ -98,29 +98,9 @@ final class ComposeAutoDiscovery {
             map.put("yjf.c", paramsCanvasField.getName());
             map.put("yjf.d", paramsSizeField.getName());
 
-            // 4. AndroidComposeView -> CanvasHolder -> AndroidCanvas (ol2)
-            Class<?> androidCanvas = null;
-            Field nativeCanvasField = null;
-            for (Field f : acv.getDeclaredFields()) {
-                if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
-                Class<?> holder = f.getType();
-                Field[] hf = holder.getDeclaredFields();
-                for (Field inner : hf) {
-                    if (Modifier.isStatic(inner.getModifiers())) continue;
-                    Class<?> cand = inner.getType();
-                    if (!cand.isInterface() && canvasIface.isAssignableFrom(cand)) {
-                        for (Field cf : cand.getDeclaredFields()) {
-                            if (!Modifier.isStatic(cf.getModifiers()) && cf.getType() == Canvas.class) {
-                                androidCanvas = cand;
-                                nativeCanvasField = cf;
-                                break;
-                            }
-                        }
-                    }
-                    if (androidCanvas != null) break;
-                }
-                if (androidCanvas != null) break;
-            }
+            // 4. AndroidComposeView -> (1..3 hops via delegate / CanvasHolder) -> AndroidCanvas (ol2)
+            Class<?> androidCanvas = findAndroidCanvas(acv, canvasIface);
+            Field nativeCanvasField = androidCanvas == null ? null : findFieldOfType(androidCanvas, Canvas.class);
             if (androidCanvas == null || nativeCanvasField == null) return null;
             map.put("ol2", androidCanvas.getName());
             map.put("ol2.a", nativeCanvasField.getName());
@@ -136,9 +116,9 @@ final class ComposeAutoDiscovery {
             Method foldMethod = null;
             for (Field f : layoutNode.getDeclaredFields()) {
                 if (Modifier.isStatic(f.getModifiers())) continue;
-                if (f.getType() == ownerClass) {
+                if (ownerClass.isAssignableFrom(f.getType())) {
                     ownerField = f;
-                } else if (modifiersField == null && f.getType().isInterface()) {
+                } else if (f.getType().isInterface()) {
                     Class<?> iface = f.getType();
                     Method candThen = null, candFold = null;
                     for (Method m : iface.getMethods()) {
@@ -146,7 +126,8 @@ final class ComposeAutoDiscovery {
                         if (p.length == 1 && p[0] == iface && m.getReturnType() == iface) candThen = m;
                         if (p.length == 2 && p[0] == Object.class && p[1] == function2 && m.getReturnType() == Object.class) candFold = m;
                     }
-                    if (candThen != null && candFold != null) {
+                    if (candThen != null && candFold != null && modifiersField == null) {
+                        // In Compose LayoutNode, active `modifier` is always declared before nullable `pendingModifier`.
                         modifiersField = f;
                         modifierIface = iface;
                         thenMethod = candThen;
@@ -185,8 +166,9 @@ final class ComposeAutoDiscovery {
             for (Method m : coordinator.getDeclaredMethods()) {
                 Class<?>[] p = m.getParameterTypes();
                 if (!Modifier.isStatic(m.getModifiers()) && p.length == 1 && p[0] == long.class
-                        && m.getReturnType() == long.class && (m.getName().equals("S") || m.getName().equals("T")
-                        || m.getName().equals("Q") || m.getName().equals("R"))) {
+                        && m.getReturnType() == long.class && (m.getName().equals("U") || m.getName().equals("S")
+                        || m.getName().equals("T") || m.getName().equals("Q") || m.getName().equals("R")
+                        || m.getName().equals("P") || m.getName().equals("V"))) {
                     map.put("qwj0#R", coordinator.getName() + "#" + m.getName());
                     break;
                 }
@@ -316,6 +298,41 @@ final class ComposeAutoDiscovery {
         map.put("ol2#e", androidCanvas.getName() + "#" + roundRectMethod.getName());
         map.put("ol2#s", androidCanvas.getName() + "#" + rectMethod.getName());
         return true;
+    }
+
+    private static Class<?> findAndroidCanvas(Class<?> root, Class<?> canvasIface) {
+        java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+        java.util.ArrayDeque<Integer> depths = new java.util.ArrayDeque<>();
+        java.util.HashSet<Class<?>> visited = new java.util.HashSet<>();
+        queue.add(root);
+        depths.add(0);
+        visited.add(root);
+        while (!queue.isEmpty() && visited.size() < 256) {
+            Class<?> cur = queue.poll();
+            int depth = depths.poll();
+            if (depth >= 3) continue;
+            Field[] fields;
+            try {
+                fields = cur.getDeclaredFields();
+            } catch (Throwable ignored) {
+                continue;
+            }
+            for (Field f : fields) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                Class<?> t = f.getType();
+                if (t.isPrimitive() || t.isArray()) continue;
+                String name = t.getName();
+                if (name.startsWith("java.") || name.startsWith("android.") || name.startsWith("kotlin.")) continue;
+                if (!t.isInterface() && canvasIface.isAssignableFrom(t) && hasFieldOfType(t, Canvas.class)) {
+                    return t;
+                }
+                if (!t.isInterface() && visited.add(t)) {
+                    queue.add(t);
+                    depths.add(depth + 1);
+                }
+            }
+        }
+        return null;
     }
 
     private static Class<?> findConcretePaint(Class<?> canvasDrawScope, Class<?> paintType) {

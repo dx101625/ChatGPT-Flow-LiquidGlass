@@ -39,15 +39,21 @@ final class SceneBackdrop {
     private final Set<Object> everRecordedBranches = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<Object> everConsumedNodes = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<Object> consumerBranches = Collections.newSetFromMap(new WeakHashMap<>());
+    private final java.util.Map<Object, Boolean> childChromeCache = new WeakHashMap<>();
+    private final java.util.ArrayList<Object> deferredInvalidations = new java.util.ArrayList<>(4);
+    private java.util.function.Consumer<Object> onDeferredInvalidate;
     private WeakReference<Object> scaffoldDrawRef = new WeakReference<>(null);
     private WeakReference<Object> scaffoldLayoutRef = new WeakReference<>(null);
     private WeakReference<View> scaffoldViewRef = new WeakReference<>(null);
     private WeakReference<Object> lastContainerRef = new WeakReference<>(null);
     private WeakReference<Object> cachedBranchContainerRef = new WeakReference<>(null);
+    private WeakReference<View> lastNonPopupViewRef = new WeakReference<>(null);
     private int cachedBranchChildCount = -1;
     private int cachedTrackedCount = -1;
     private int cachedConsumerCount = -1;
+    private int cachedConsumedNodeCount = -1;
     private Set<Object> cachedChromeBranches = Collections.emptySet();
+    private Set<Object> cachedConsumedBranches = Collections.emptySet();
     private boolean recording;
     private boolean sceneValid;
     private boolean lastHadBody;
@@ -59,6 +65,8 @@ final class SceneBackdrop {
     private long lastDrawingTime = Long.MIN_VALUE;
     private long lastFrameTime = Long.MIN_VALUE;
     private long lastRecordUptimeMs = Long.MIN_VALUE;
+    private long sceneVersion = 1L;
+    private Runnable onSceneSevered;
     private Field tagField;
 
     SceneBackdrop(FlowModule module, ClassLoader loader, ComposeSymbols symbols, Field layout, Field layoutOwner,
@@ -152,21 +160,51 @@ final class SceneBackdrop {
         return recording;
     }
 
+    void setOnSceneSevered(Runnable callback) {
+        onSceneSevered = callback;
+    }
+
+    void setOnDeferredInvalidate(java.util.function.Consumer<Object> callback) {
+        onDeferredInvalidate = callback;
+    }
+
+    void noteDeferredInvalidation(Object drawNode) {
+        if (drawNode == null || deferredInvalidations.size() >= 16) return;
+        for (int i = 0; i < deferredInvalidations.size(); i++) {
+            if (deferredInvalidations.get(i) == drawNode) return;
+        }
+        deferredInvalidations.add(drawNode);
+    }
+
     void bindScaffold(Object scaffoldDrawNode) {
         if (scaffoldDrawNode == null) return;
         try {
             Object coordinator = nodeCoordinator.invoke(null, scaffoldDrawNode, 4);
             Object ln = layout.get(coordinator);
             Object owner = ln == null ? null : layoutOwner.get(ln);
-            if (scaffoldDrawNode != scaffoldDrawRef.get() || ln != scaffoldLayoutRef.get()) {
+            Object prevDraw = scaffoldDrawRef.get();
+            Object prevLn = scaffoldLayoutRef.get();
+            if (scaffoldDrawNode != prevDraw || ln != prevLn) {
+                // Keep a more specific attached inner scaffold (e.g. ConversationScreenContentScaffold)
+                // instead of ping-ponging back to its outer wrapper (e.g. MainScreenContent) on the same tab.
+                if (prevDraw != null && prevLn != null && ln != null
+                        && module.glassNodeAttached(prevDraw) && isAncestorSafe(ln, prevLn)) {
+                    if (owner instanceof View && owner != scaffoldViewRef.get()) {
+                        scaffoldViewRef = new WeakReference<>((View) owner);
+                    }
+                    return;
+                }
                 scaffoldDrawRef = new WeakReference<>(scaffoldDrawNode);
                 scaffoldLayoutRef = new WeakReference<>(ln);
                 invalidateBranchCache();
-                discardSceneNode(true);
+                // Non-destructive drop: keep any previous RenderNode's DisplayList intact until controls
+                // re-record against the new tab so top-bar buttons and dock never flash #F5F7FB white.
+                discardSceneNode(false);
+                if (onSceneSevered != null) onSceneSevered.run();
             }
             if (owner instanceof View && owner != scaffoldViewRef.get()) {
                 scaffoldViewRef = new WeakReference<>((View) owner);
-                discardSceneNode(true);
+                discardSceneNode(false);
             }
         } catch (Throwable ignored) {
         }
@@ -176,20 +214,51 @@ final class SceneBackdrop {
         sceneValid = false;
     }
 
+    long liveCacheEpoch(Object controlCoordinator, float viewportW, float viewportH, int base, long frameTime) {
+        if (sceneNode == null || !sceneNode.hasDisplayList()) return 0L;
+        int w = Math.round(viewportW);
+        int h = Math.round(viewportH);
+        if (sceneW != w || sceneH != h || lastBase != base) return 0L;
+        View hostView = scaffoldViewRef.get();
+        if (hostView == null) return 0L;
+        try {
+            if (controlCoordinator != null) {
+                Object ln = layout.get(controlCoordinator);
+                Object owner = ln == null ? null : layoutOwner.get(ln);
+                if (owner instanceof View && (owner != hostView || isPopupView((View) owner))) return 0L;
+            }
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+        long drawingTime = hostView.getDrawingTime();
+        long nowUptime = android.os.SystemClock.uptimeMillis();
+        boolean exactMatch = sceneValid && lastDrawingTime == drawingTime && lastFrameTime == frameTime;
+        boolean throttledReuse = module.performanceMode() && !module.isActiveDrag()
+                && (nowUptime - lastRecordUptimeMs) < 48L;
+        if (exactMatch || throttledReuse) {
+            return sceneVersion;
+        }
+        return 0L;
+    }
+
     private void invalidateBranchCache() {
         cachedBranchContainerRef = new WeakReference<>(null);
         cachedChromeBranches = Collections.emptySet();
+        cachedConsumedBranches = Collections.emptySet();
         cachedBranchChildCount = -1;
         cachedTrackedCount = -1;
         cachedConsumerCount = -1;
+        cachedConsumedNodeCount = -1;
     }
 
     private void discardSceneNode(boolean severDisplayList) {
         sceneValid = false;
         lastHadBody = false;
         everRecordedBranches.clear();
+        sceneVersion++;
         if (severDisplayList && Build.VERSION.SDK_INT >= 29 && sceneNode != null) {
             sceneNode.discardDisplayList();
+            if (onSceneSevered != null) onSceneSevered.run();
         }
         sceneNode = null;
     }
@@ -198,6 +267,7 @@ final class SceneBackdrop {
         discardSceneNode(true);
         everConsumedNodes.clear();
         consumerBranches.clear();
+        childChromeCache.clear();
         invalidateBranchCache();
         scaffoldDrawRef = new WeakReference<>(null);
         scaffoldLayoutRef = new WeakReference<>(null);
@@ -205,7 +275,8 @@ final class SceneBackdrop {
         lastContainerRef = new WeakReference<>(null);
     }
 
-    boolean recordInto(Canvas target, Object controlCoordinator, int liquidRole, boolean includeBody,
+    boolean recordInto(Canvas target, float clipLeft, float clipTop, float clipRight, float clipBottom,
+                       Object controlCoordinator, int liquidRole, boolean includeBody,
                        FlowRenderer flow, float viewportW, float viewportH,
                        float originX, float originY, int base, boolean flowEnabled,
                        int speed, int strength, long frameTime,
@@ -216,9 +287,10 @@ final class SceneBackdrop {
         int h = Math.round(viewportH);
         if (w <= 0 || h <= 0) return false;
 
-        // Full-height Sidebar drawers exclude underlying prompt/chat text so foreground history titles never clash.
+        // Full-height Sidebar drawers & pure-Flow controls only need the clipped gradient region (0 nested RenderNode).
         if (!includeBody) {
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                    viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             return true;
         }
 
@@ -246,12 +318,14 @@ final class SceneBackdrop {
                 return windowBackdrop.drawInto(target, module.glassWindow(), originX, originY,
                         flow, viewportW, viewportH, base, flowEnabled, speed, strength, frameTime, onAsyncCapture);
             }
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                    viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             return false;
         }
 
         if (controlLn == null || !(controlOwner instanceof View) || getChildren == null || drawLayoutNode == null) {
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                    viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             return false;
         }
         View hostView = (View) controlOwner;
@@ -270,7 +344,8 @@ final class SceneBackdrop {
         }
 
         if (container == null || controlLn == container) {
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                    viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             return true;
         }
 
@@ -278,26 +353,30 @@ final class SceneBackdrop {
         Object ownBranch;
         try {
             if (isAncestor(controlLn, container)) {
-                flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+                flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                        viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
                 return true;
             }
             children = (List<?>) getChildren.invoke(container);
             if (children == null || children.isEmpty()) {
-                flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+                flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                        viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
                 return true;
             }
             ownBranch = directChildUnder(container, controlLn);
             if (ownBranch == null && isAncestor(container, controlLn)) {
-                flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+                flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                        viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
                 return true;
             }
         } catch (Throwable error) {
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                    viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             return true;
         }
 
         if (lastContainerRef.get() != container) {
-            discardSceneNode(true);
+            discardSceneNode(false);
             consumerBranches.clear();
             invalidateBranchCache();
             lastContainerRef = new WeakReference<>(container);
@@ -311,7 +390,8 @@ final class SceneBackdrop {
             if (ownBranch != null && consumerBranches.add(ownBranch)) {
                 invalidateBranchCache();
             }
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                    viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             return true;
         }
 
@@ -322,20 +402,22 @@ final class SceneBackdrop {
             chromeSet = Collections.emptySet();
         }
 
+        Set<Object> consumedBranches = obtainConsumedBranches(container);
         if (ownBranch != null) {
             int otherBodyCount = 0;
             for (int i = 0, n = children.size(); i < n; i++) {
                 Object child = children.get(i);
                 if (child != null && child != ownBranch
                         && !consumerBranches.contains(child) && !chromeSet.contains(child)
-                        && !containsConsumedDescendant(child)) {
+                        && !consumedBranches.contains(child)) {
                     otherBodyCount++;
                 }
             }
             if (otherBodyCount == 0) {
                 // Inline pill/chip inside the sole body branch itself: draw FlowRenderer directly
                 // so the body branch never references sceneNode while top/bottom chrome still refract body.
-                flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+                flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                        viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
                 return true;
             }
             if (consumerBranches.add(ownBranch)) {
@@ -378,14 +460,15 @@ final class SceneBackdrop {
                 && Math.abs(lastBodyOffsetX - bodyOffsetX) < 0.5f
                 && Math.abs(lastBodyOffsetY - bodyOffsetY) < 0.5f;
         boolean throttledReuse = geometrySame && lastHadBody && module.performanceMode()
-                && !module.isActiveDrag() && (nowUptime - lastRecordUptimeMs) < 32L;
+                && !module.isActiveDrag() && (nowUptime - lastRecordUptimeMs) < 48L;
         if ((geometrySame && sceneValid && lastDrawingTime == drawingTime && lastFrameTime == frameTime)
                 || throttledReuse) {
             if (lastHadBody) {
                 everConsumedNodes.add(controlLn);
                 target.drawRenderNode(sceneNode);
             } else {
-                flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+                flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                        viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
             }
             return lastHadBody;
         }
@@ -413,7 +496,7 @@ final class SceneBackdrop {
                     Object child = children.get(i);
                     if (child == null || child == ownBranch
                             || consumerBranches.contains(child) || chromeSet.contains(child)
-                            || containsConsumedDescendant(child)) {
+                            || consumedBranches.contains(child)) {
                         continue;
                     }
                     everRecordedBranches.add(child);
@@ -429,6 +512,12 @@ final class SceneBackdrop {
             sceneNode.endRecording();
             recording = false;
             lastRecordUptimeMs = android.os.SystemClock.uptimeMillis();
+            if (!deferredInvalidations.isEmpty() && onDeferredInvalidate != null) {
+                for (int i = 0; i < deferredInvalidations.size(); i++) {
+                    onDeferredInvalidate.accept(deferredInvalidations.get(i));
+                }
+            }
+            deferredInvalidations.clear();
         }
 
         sceneW = w;
@@ -440,11 +529,13 @@ final class SceneBackdrop {
         lastFrameTime = frameTime;
         lastHadBody = drewBody;
         sceneValid = true;
+        sceneVersion++;
         if (drewBody) {
             everConsumedNodes.add(controlLn);
             target.drawRenderNode(sceneNode);
         } else {
-            flow.drawAt(target, viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
+            flow.drawClipped(target, clipLeft, clipTop, clipRight, clipBottom,
+                    viewportW, viewportH, base, base, flowEnabled, speed, strength, frameTime);
         }
         return drewBody;
     }
@@ -479,7 +570,7 @@ final class SceneBackdrop {
         // Only classify a branch as pure chrome if it contains chrome tags AND is not the sole remaining child.
         for (int i = 0; i < count; i++) {
             Object child = children.get(i);
-            if (child != null && !excluded.contains(child) && hasChromeTag(child, 6)) {
+            if (child != null && !excluded.contains(child) && isChromeBranch(child)) {
                 excluded.add(child);
             }
         }
@@ -503,6 +594,7 @@ final class SceneBackdrop {
     }
 
     private boolean isPopupView(View view) {
+        if (view != null && view == lastNonPopupViewRef.get()) return false;
         View cursor = view;
         for (int i = 0; i < 12 && cursor != null; i++) {
             String name = cursor.getClass().getName().toLowerCase(java.util.Locale.ROOT);
@@ -512,6 +604,7 @@ final class SceneBackdrop {
             Object p = cursor.getParent();
             cursor = p instanceof View ? (View) p : null;
         }
+        if (view != null) lastNonPopupViewRef = new WeakReference<>(view);
         return false;
     }
 
@@ -527,6 +620,16 @@ final class SceneBackdrop {
         return container;
     }
 
+    private boolean isChromeBranch(Object child) throws Exception {
+        Boolean cached = childChromeCache.get(child);
+        if (cached != null) return cached;
+        boolean result = hasChromeTag(child, 10);
+        if (result) {
+            childChromeCache.put(child, Boolean.TRUE);
+        }
+        return result;
+    }
+
     private boolean hasChromeTag(Object ln, int depth) throws Exception {
         if (ln == null) return false;
         Object chain = modifiers.get(ln);
@@ -535,8 +638,10 @@ final class SceneBackdrop {
         }
         if (depth <= 0) return false;
         List<?> children = (List<?>) getChildren.invoke(ln);
-        if (children == null) return false;
-        for (int i = 0, n = Math.min(children.size(), 10); i < n; i++) {
+        if (children == null || children.isEmpty()) return false;
+        // Skip large scrolling LazyColumn / LazyVerticalGrid containers: chrome wrappers never have >10 direct children.
+        if (children.size() > 10) return false;
+        for (int i = 0, n = children.size(); i < n; i++) {
             if (hasChromeTag(children.get(i), depth - 1)) return true;
         }
         return false;
@@ -556,14 +661,24 @@ final class SceneBackdrop {
         return false;
     }
 
-    private boolean containsConsumedDescendant(Object candidateChild) {
-        if (candidateChild == null || everConsumedNodes.isEmpty()) return false;
+    private Set<Object> obtainConsumedBranches(Object container) {
+        int consumedCount = everConsumedNodes.size();
+        if (consumedCount == 0) return Collections.emptySet();
+        if (cachedBranchContainerRef.get() == container && cachedConsumedNodeCount == consumedCount) {
+            return cachedConsumedBranches;
+        }
+        Set<Object> result = new HashSet<>();
         for (Object consumed : everConsumedNodes) {
-            if (consumed != null && isAncestorSafe(candidateChild, consumed)) {
-                return true;
+            if (consumed == null) continue;
+            try {
+                Object branch = directChildUnder(container, consumed);
+                if (branch != null) result.add(branch);
+            } catch (Throwable ignored) {
             }
         }
-        return false;
+        cachedConsumedNodeCount = consumedCount;
+        cachedConsumedBranches = result;
+        return result;
     }
 
     private Object directChildUnder(Object container, Object descendant) throws Exception {

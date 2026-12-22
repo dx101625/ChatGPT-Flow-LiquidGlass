@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" fill="none">
+  <defs>
+    <!-- Deep flowing dark mesh base -->
+    <linearGradient id="bg-base-d" x1="0" y1="0" x2="1200" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1020"/>
+      <stop offset="50%" stop-color="#13162B"/>
+      <stop offset="100%" stop-color="#1B1328"/>
+    </linearGradient>
+    <radialGradient id="glow-sky-d" cx="18%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-violet-d" cx="56%" cy="84%" r="52%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.36"/>
+      <stop offset="55%" stop-color="#7C3AED" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-rose-d" cx="88%" cy="30%" r="45%">
+      <stop offset="0%" stop-color="#EC4899" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#EC4899" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#EC4899" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-mint-d" cx="82%" cy="88%" r="40%">
+      <stop offset="0%" stop-color="#2DD4BF" stop-opacity="0.24"/>
+      <stop offset="60%" stop-color="#2DD4BF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Dark Liquid Glass capsule -->
+    <linearGradient id="glass-fill-d" x1="160" y1="54" x2="1040" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.13"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.11"/>
+    </linearGradient>
+    <linearGradient id="glass-rim-d" x1="160" y1="54" x2="1040" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.48"/>
+      <stop offset="28%" stop-color="#38BDF8" stop-opacity="0.62"/>
+      <stop offset="58%" stop-color="#A78BFA" stop-opacity="0.58"/>
+      <stop offset="82%" stop-color="#F472B6" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="glass-sheen-d" x1="600" y1="54" x2="600" y2="175" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="icon-grad-d" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="52%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#F472B6"/>
+    </linearGradient>
+    <filter id="card-shadow-d" x="-10%" y="-20%" width="120%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="outer-clip-d">
+      <rect x="0" y="0" width="1200" height="360" rx="28"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#outer-clip-d)">
+    <rect width="1200" height="360" fill="url(#bg-base-d)"/>
+    <rect width="1200" height="360" fill="url(#glow-sky-d)"/>
+    <rect width="1200" height="360" fill="url(#glow-violet-d)"/>
+    <rect width="1200" height="360" fill="url(#glow-rose-d)"/>
+    <rect width="1200" height="360" fill="url(#glow-mint-d)"/>
+
+    <circle cx="215" cy="88" r="64" fill="#38BDF8" fill-opacity="0.18"/>
+    <circle cx="985" cy="272" r="78" fill="#EC4899" fill-opacity="0.16"/>
+    <circle cx="885" cy="72" r="46" fill="#A78BFA" fill-opacity="0.18"/>
+
+    <g filter="url(#card-shadow-d)">
+      <rect x="148" y="52" width="904" height="256" rx="44" fill="url(#glass-fill-d)" stroke="url(#glass-rim-d)" stroke-width="2"/>
+      <rect x="151" y="55" width="898" height="106" rx="41" fill="url(#glass-sheen-d)"/>
+      <rect x="155" y="59" width="890" height="242" rx="38" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1"/>
+    </g>
+
+    <g transform="translate(214, 118)">
+      <rect x="0" y="0" width="92" height="92" rx="28" fill="#FFFFFF" fill-opacity="0.10" stroke="url(#glass-rim-d)" stroke-width="1.6"/>
+      <path d="M46 18 C46 18 70 43 70 57 C70 70.25 59.25 80 46 80 C32.75 80 22 70.25 22 57 C22 43 46 18 46 18 Z" fill="url(#icon-grad-d)" fill-opacity="0.92"/>
+      <path d="M36 53 C36 46 41 38 46 31 C44 41 42 48 44 56 C45 60 40 62 37 59 C36 57.5 36 55.2 36 53 Z" fill="#FFFFFF" fill-opacity="0.62"/>
+      <circle cx="55" cy="63" r="4.5" fill="#FFFFFF" fill-opacity="0.48"/>
+    </g>
+
+    <text x="336" y="156" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="44" font-weight="700" letter-spacing="-0.8" fill="#F8FAFC">ChatGPT Flow · Liquid Glass</text>
+    <text x="338" y="198" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="19" font-weight="500" fill="#CBD5E1">Android 动态流光背景 · 4D Apple 风格 AGSL 液态玻璃 · iOS 26 悬浮水滴底栏</text>
+
+    <g transform="translate(338, 224)">
+      <rect x="0" y="0" width="144" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.1"/>
+      <text x="72" y="22" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="13.5" font-weight="600" fill="#E2E8F0">AGSL 实时折射</text>
+
+      <rect x="158" y="0" width="152" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.1"/>
+      <text x="234" y="22" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="13.5" font-weight="600" fill="#E2E8F0">120Hz GPU 缓存</text>
+
+      <rect x="324" y="0" width="152" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.1"/>
+      <text x="400" y="22" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="13.5" font-weight="600" fill="#E2E8F0">LSPosed API 102</text>
+
+      <rect x="490" y="0" width="144" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.1"/>
+      <text x="562" y="22" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif" font-size="13.5" font-weight="600" fill="#E2E8F0">零网络权限</text>
+    </g>
+
+    <rect x="1" y="1" width="1198" height="358" rx="27" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+  </g>
+</svg>

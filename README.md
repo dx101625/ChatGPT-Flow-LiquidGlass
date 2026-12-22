@@ -10,27 +10,20 @@
 <br />
 
 <p>
-  <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases/latest">
-    <img src="https://img.shields.io/github/v/release/dx101625/ChatGPT-Flow-LiquidGlass?style=for-the-badge&color=6366f1&label=Release" alt="Latest Release" />
-  </a>
-  <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases">
-    <img src="https://img.shields.io/github/downloads/dx101625/ChatGPT-Flow-LiquidGlass/total?style=for-the-badge&color=0ea5e9&label=Downloads" alt="Downloads" />
-  </a>
-  <img src="https://img.shields.io/badge/ChatGPT-1.2026.349%20(2634921)-10a37f?style=for-the-badge&logo=openai&logoColor=white" alt="ChatGPT Version" />
-  <img src="https://img.shields.io/badge/Android-12L%2B%20%7C%20AGSL%2013%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Android 12L+" />
-  <img src="https://img.shields.io/badge/LSPosed-API%20102-8b5cf6?style=for-the-badge" alt="LSPosed API 102" />
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-64748b?style=for-the-badge" alt="MIT License" />
-  </a>
+  <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases/latest"><img src="https://img.shields.io/github/v/release/dx101625/ChatGPT-Flow-LiquidGlass?style=flat&labelColor=1e293b&color=6366f1&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases"><img src="https://img.shields.io/github/downloads/dx101625/ChatGPT-Flow-LiquidGlass/total?style=flat&labelColor=1e293b&color=0ea5e9&label=Downloads" alt="Downloads" /></a>
+  <img src="https://img.shields.io/badge/ChatGPT-1.2026.349-10b981?style=flat&labelColor=1e293b&logo=openai&logoColor=white" alt="ChatGPT 1.2026.349" />
+  <img src="https://img.shields.io/badge/Android-13%2B%20AGSL-8b5cf6?style=flat&labelColor=1e293b&logo=android&logoColor=white" alt="Android 13+ AGSL" />
+  <img src="https://img.shields.io/badge/LSPosed-API%20102-475569?style=flat&labelColor=1e293b" alt="LSPosed API 102" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat&labelColor=1e293b" alt="MIT License" /></a>
 </p>
 
 <p>
-  <a href="#-实机视觉预览">实机预览</a> ·
-  <a href="#-核心特性">核心特性</a> ·
-  <a href="#-真机性能实测">性能实测</a> ·
-  <a href="#-快速安装">快速安装</a> ·
-  <a href="#-兼容性矩阵">兼容矩阵</a> ·
-  <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="#-实机视觉预览">实机预览</a> &nbsp;·&nbsp;
+  <a href="#-核心特性">核心特性</a> &nbsp;·&nbsp;
+  <a href="#-快速安装">快速安装</a> &nbsp;·&nbsp;
+  <a href="#-兼容性矩阵">兼容矩阵</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">更新日志</a> &nbsp;·&nbsp;
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/issues">问题反馈</a>
 </p>
 
@@ -90,20 +83,6 @@
     </td>
   </tr>
 </table>
-
----
-
-## ⚡ 真机性能实测
-
-> 基于 `v1.0.35-lg.1`（ChatGPT `1.2026.349` · 120Hz 屏幕）使用 `adb shell dumpsys gfxinfo` 与 `simpleperf` 实测对比：
-
-| 测试场景 | 关键指标 | 优化前 | `v1.0.35-lg.1` 优化后 | 提升幅度 |
-| :--- | :--- | :---: | :---: | :---: |
-| **设置页连续快速滑动** | 掉帧率（Janky frames） | `98.55%` | **`6.67%`** | 掉帧降低 **14.8×** |
-| **设置页连续快速滑动** | 50th 帧耗时 / GPU 50th | `18 ms` / `12 ms` | **`11 ms`** / **`8 ms`** | **-39%** / **-33%** |
-| **底栏 4 标签连续切换** | GPU 90th / 95th 耗时 | `16 ms` / `20 ms` | **`11–13 ms`** / **`13–14 ms`** | **-25% ~ -35%** |
-| **Skia Vulkan 离屏显存** | Scratch Surface 峰值占用 | `162–297 MB` | **`38–99 MB`** | **-50% ~ -85%** |
-| **静止待机（动态节能）** | 后台与静止刷新开销 | 持续重绘 | **自动降频休眠 / 切后台暂停** | 接近原生零耗电 |
 
 ---
 

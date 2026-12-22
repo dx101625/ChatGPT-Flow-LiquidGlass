@@ -9,6 +9,14 @@ public final class GlassPolicy {
 
     private GlassPolicy() {}
 
+    // WindowManager.LayoutParams.TYPE_APPLICATION_ABOVE_SUB_PANEL is hidden in the public SDK.
+    private static final int TYPE_APPLICATION_ABOVE_SUB_PANEL = 1005;
+
+    /** LocalFloatingToolbarPopup tags its inner panel. RemoteFloatingToolbarPopup has no tag. */
+    public static boolean isSelectionToolbar(boolean tagged, int windowType, boolean clippingEnabled) {
+        return tagged || (windowType == TYPE_APPLICATION_ABOVE_SUB_PANEL && !clippingEnabled);
+    }
+
     public static int kind(String tag) {
         if (tag == null) return NONE;
         if (tag.equals("FlowModeSelectionIndicator")) return SELECTED_TAB;

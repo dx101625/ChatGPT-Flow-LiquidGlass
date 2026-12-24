@@ -1,5 +1,6 @@
 package app.chatgpt.flow;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -18,8 +19,34 @@ public final class FlowRenderer {
     private static final long PROCESS_START = SystemClock.uptimeMillis();
     private static LiquidGlassRenderer sharedLiquid;
     private static boolean sharedLiquidUnavailable;
+
+    /** Process-wide visual configuration shared across all FlowRenderer instances in the target app. */
+    private static volatile String globalBgMode = Palette.BG_MODE_FLOW;
+    private static volatile String globalFlowTheme = Palette.THEME_AURORA;
+    private static volatile int[] globalMaterialAccents;
+    private static volatile Bitmap globalWallpaper;
+    private static volatile int globalWallpaperVeil = Palette.DEFAULT_WALLPAPER_VEIL;
+    private static volatile long globalStyleVersion = 1L;
+
+    static void configureGlobalStyle(String bgMode, String flowTheme, int[] materialAccents,
+                                     Bitmap wallpaper, int wallpaperVeil) {
+        globalBgMode = Palette.normalizeBgMode(bgMode);
+        globalFlowTheme = Palette.normalizeTheme(flowTheme);
+        globalMaterialAccents = materialAccents;
+        globalWallpaper = wallpaper;
+        globalWallpaperVeil = Palette.clamp(wallpaperVeil, 0, 70);
+        globalStyleVersion++;
+    }
+
+    static boolean isGlobalStaticWallpaperActive() {
+        Bitmap bmp = globalWallpaper;
+        return Palette.BG_MODE_WALLPAPER.equals(globalBgMode) && bmp != null && !bmp.isRecycled();
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Matrix translation = new Matrix();
+    private final Matrix cropMatrix = new Matrix();
     private final Glow[] glows = {
         new Glow(.25f, .16f, .38f, .16f, .56f, .83f, .1f),
         new Glow(.81f, .38f, .37f, .24f, .50f, 1.07f, .3f),
@@ -36,6 +63,9 @@ public final class FlowRenderer {
     private int base, strength = -1;
     private long phaseTime = Long.MIN_VALUE;
     private int phaseSpeed;
+    private long appliedStyleVersion = -1L;
+    private Bitmap cropBitmapRef;
+    private float cropW, cropH;
 
     public void draw(Canvas canvas, float w, float h, int base, boolean enabled,
                      int speed, int intensity) {
@@ -50,11 +80,12 @@ public final class FlowRenderer {
     public void drawAt(Canvas canvas, float w, float h, int base, int original, boolean enabled,
                        int speed, int intensity, long time) {
         if (w <= 0 || h <= 0) return;
-        if (!enabled || intensity == 0) {
+        boolean staticWall = enabled && isGlobalStaticWallpaperActive();
+        if (!enabled || (!staticWall && intensity == 0)) {
             fill(canvas, 0, 0, w, h, original);
             return;
         }
-        prepare(w, h, base, intensity, time, speed);
+        prepare(w, h, base, intensity, time, speed, staticWall);
         if (Build.VERSION.SDK_INT >= 29 && canvas.isHardwareAccelerated()) {
             int iw = Math.max(1, Math.round(w));
             int ih = Math.max(1, Math.round(h));
@@ -83,22 +114,24 @@ public final class FlowRenderer {
                      float w, float h, int base, int original, boolean enabled,
                      int speed, int intensity, long time) {
         if (w <= 0 || h <= 0 || right <= left || bottom <= top) return;
-        if (!enabled || intensity == 0) {
+        boolean staticWall = enabled && isGlobalStaticWallpaperActive();
+        if (!enabled || (!staticWall && intensity == 0)) {
             fill(canvas, left, top, right, bottom, original);
             return;
         }
-        prepare(w, h, base, intensity, time, speed);
+        prepare(w, h, base, intensity, time, speed, staticWall);
         drawScene(canvas, left, top, right, bottom);
     }
 
     // The canvas is already clipped to the surface and translated to backdrop coordinates.
     void drawGlass(Canvas canvas, RectF bounds, float w, float h, int base, int intensity,
                    long time, int speed, float radius) {
-        if (intensity == 0) {
+        boolean staticWall = isGlobalStaticWallpaperActive();
+        if (!staticWall && intensity == 0) {
             fill(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom, base);
             return;
         }
-        prepare(w, h, base, intensity, time, speed);
+        prepare(w, h, base, intensity, time, speed, staticWall);
         if (radius > 0 && !blurUnavailable && canvas.isHardwareAccelerated()) {
             try {
                 if (blur == null) blur = new BackdropBlur();
@@ -113,7 +146,7 @@ public final class FlowRenderer {
     }
 
     long backdropEpoch() {
-        return backdropEpoch;
+        return backdropEpoch ^ (globalStyleVersion << 11);
     }
 
     boolean drawLiquid(Canvas canvas, Object surfaceKey, RectF bounds, float w, float h, int base, int intensity,
@@ -142,15 +175,16 @@ public final class FlowRenderer {
                        float stripMinLeft, LiquidGlassRenderer.CacheValidator cacheValidator) {
         if (Build.VERSION.SDK_INT < 33 || sharedLiquidUnavailable) return false;
         try {
-            if (intensity > 0) prepare(w, h, base, intensity, time, speed);
+            boolean staticWall = isGlobalStaticWallpaperActive();
+            if (staticWall || intensity > 0) prepare(w, h, base, intensity, time, speed, staticWall);
             boolean firstDraw = sharedLiquid == null;
             if (firstDraw) sharedLiquid = new LiquidGlassRenderer();
             LiquidGlassRenderer.BackdropRecorder actualRecorder = recorder != null ? recorder
                     : (rec, left, top, right, bottom) -> {
-                        drawClipped(rec, left, top, right, bottom, w, h, base, base, intensity > 0, speed, intensity, time);
+                        drawClipped(rec, left, top, right, bottom, w, h, base, base, staticWall || intensity > 0, speed, intensity, time);
                         return true;
                     };
-            long flowMix = (backdropEpoch * 31L) ^ (intensity > 0 ? 1L : 2L) ^ ((long) base << 17);
+            long flowMix = (backdropEpoch() * 31L) ^ ((staticWall || intensity > 0) ? 1L : 2L) ^ ((long) base << 17);
             long effectiveEpoch = cacheEpoch > 0L ? (cacheEpoch ^ flowMix) : 0L;
             LiquidGlassRenderer.CacheValidator mixedValidator = cacheValidator == null ? null : () -> {
                 long e = cacheValidator.currentEpoch();
@@ -178,6 +212,11 @@ public final class FlowRenderer {
     }
 
     void drawScene(Canvas canvas, float left, float top, float right, float bottom) {
+        Bitmap bmp = globalWallpaper;
+        if (Palette.BG_MODE_WALLPAPER.equals(globalBgMode) && bmp != null && !bmp.isRecycled()) {
+            drawWallpaperScene(canvas, bmp, left, top, right, bottom);
+            return;
+        }
         paint.setColor(0xffffffff);
         paint.setShader(background);
         canvas.drawRect(left, top, right, bottom, paint);
@@ -189,24 +228,77 @@ public final class FlowRenderer {
         }
     }
 
+    private void drawWallpaperScene(Canvas canvas, Bitmap bmp, float left, float top, float right, float bottom) {
+        if (cropBitmapRef != bmp || cropW != width || cropH != height) {
+            cropBitmapRef = bmp;
+            cropW = width;
+            cropH = height;
+            float bw = Math.max(1f, bmp.getWidth());
+            float bh = Math.max(1f, bmp.getHeight());
+            float scale = Math.max(width / bw, height / bh);
+            float dx = (width - bw * scale) * 0.5f;
+            float dy = (height - bh * scale) * 0.5f;
+            cropMatrix.setScale(scale, scale);
+            cropMatrix.postTranslate(dx, dy);
+        }
+        int saved = canvas.save();
+        try {
+            canvas.clipRect(left, top, right, bottom);
+            canvas.drawBitmap(bmp, cropMatrix, bitmapPaint);
+            int veil = globalWallpaperVeil;
+            if (veil > 0) {
+                boolean darkBase = Palette.isDark(base);
+                int effectiveVeil = darkBase ? Math.min(82, veil + 12) : veil;
+                int alpha = Math.round(255f * (effectiveVeil / 100f));
+                int veilRgb = darkBase ? 0x000a0c10 : 0x00ffffff;
+                paint.setShader(null);
+                paint.setColor((alpha << 24) | veilRgb);
+                canvas.drawRect(left, top, right, bottom, paint);
+            }
+        } finally {
+            canvas.restoreToCount(saved);
+        }
+    }
+
     private void fill(Canvas canvas, float left, float top, float right, float bottom, int color) {
         paint.setShader(null);
         paint.setColor(color);
         canvas.drawRect(left, top, right, bottom, paint);
     }
 
-    private void prepare(float w, float h, int base, int intensity, long time, int speed) {
-        if (background == null || width != w || height != h || this.base != base || strength != intensity) {
+    private void prepare(float w, float h, int base, int intensity, long time, int speed, boolean staticWall) {
+        long styleVer = globalStyleVersion;
+        if (staticWall) {
+            if (width != w || height != h || this.base != base || appliedStyleVersion != styleVer) {
+                if (width != w || height != h) blur = null;
+                width = w;
+                height = h;
+                this.base = base;
+                appliedStyleVersion = styleVer;
+                sceneCacheDirty = true;
+                backdropEpoch++;
+                if (blur != null) blur.invalidate();
+            }
+            return;
+        }
+        if (background == null || width != w || height != h || this.base != base
+                || strength != intensity || appliedStyleVersion != styleVer) {
             if (width != w || height != h) blur = null;
             width = w;
             height = h;
             this.base = base;
             strength = intensity;
-            background = new LinearGradient(0, 0, w * .34f, h, Palette.meshBase(base, intensity),
-                    null, Shader.TileMode.CLAMP);
+            appliedStyleVersion = styleVer;
+            boolean materialYou = Palette.BG_MODE_MATERIAL_YOU.equals(globalBgMode);
+            int[] baseStops = materialYou
+                    ? Palette.materialYouBase(base, intensity, globalMaterialAccents)
+                    : Palette.meshBase(base, intensity, globalFlowTheme);
+            int[] glowColors = materialYou
+                    ? Palette.materialYouGlows(base, intensity, globalMaterialAccents)
+                    : Palette.meshGlows(base, intensity, globalFlowTheme);
+            background = new LinearGradient(0, 0, w * .34f, h, baseStops, null, Shader.TileMode.CLAMP);
             float extent = Math.max(w, h);
-            int[] colors = Palette.meshGlows(base, intensity);
-            for (int i = 0; i < glows.length; i++) glows[i].updateShader(extent, colors[i]);
+            for (int i = 0; i < glows.length; i++) glows[i].updateShader(extent, glowColors[i]);
             phaseTime = Long.MIN_VALUE;
             sceneCacheDirty = true;
             backdropEpoch++;

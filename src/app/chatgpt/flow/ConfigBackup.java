@@ -11,29 +11,41 @@ import java.util.regex.Pattern;
  */
 public final class ConfigBackup {
     public static final String FORMAT_ID = "chatgpt-flow-liquidglass";
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     private static final String[] BOOL_KEYS = {
             "enabled", "glass_enabled", SettingsProvider.LIQUID_GLASS_PREF,
             "footer_frosted", "ime_compat", FlowModule.PERFORMANCE_MODE_KEY,
-            FlowModule.HIGH_REFRESH_KEY, GravityTilt.PREF_KEY
+            FlowModule.HIGH_REFRESH_KEY, GravityTilt.PREF_KEY,
+            SettingsProvider.BUBBLE_GLASS_KEY, SettingsProvider.CODE_BLOCK_GLASS_KEY,
+            SettingsProvider.AI_THINKING_RIM_KEY, SettingsProvider.TYPING_EFFECTS_KEY
     };
     private static final boolean[] BOOL_DEFAULTS = {
-            true, true, true, true, false, true, false, false
+            true, true, true, true, false, true, false, false,
+            true, true, true, true
     };
 
     private static final String[] INT_KEYS = {
             "speed", "strength", "glass_blur", "glass_tint",
             ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.REFRACTION_KEY,
-            ComposerOptics.DISPERSION_KEY, ComposerOptics.HIGHLIGHT_KEY
+            ComposerOptics.DISPERSION_KEY, ComposerOptics.HIGHLIGHT_KEY,
+            Palette.WALLPAPER_BLUR_KEY, Palette.WALLPAPER_VEIL_KEY
     };
     private static final int[] INT_DEFAULTS = {
             55, 70, 22, 38,
             ComposerOptics.DEFAULT_TRANSPARENCY, ComposerOptics.DEFAULT_REFRACTION,
-            ComposerOptics.DEFAULT_DISPERSION, ComposerOptics.DEFAULT_HIGHLIGHT
+            ComposerOptics.DEFAULT_DISPERSION, ComposerOptics.DEFAULT_HIGHLIGHT,
+            Palette.DEFAULT_WALLPAPER_BLUR, Palette.DEFAULT_WALLPAPER_VEIL
     };
-    private static final int[] INT_MIN = {1, 0, 0, 0, 0, 0, 0, 0};
-    private static final int[] INT_MAX = {100, 100, 60, 100, 100, 100, 100, 100};
+    private static final int[] INT_MIN = {1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    private static final int[] INT_MAX = {100, 100, 60, 100, 100, 100, 100, 100, 25, 70};
+
+    private static final String[] STRING_KEYS = {
+            Palette.BG_MODE_KEY, Palette.FLOW_THEME_KEY
+    };
+    private static final String[] STRING_DEFAULTS = {
+            Palette.BG_MODE_FLOW, Palette.THEME_AURORA
+    };
 
     private static final Pattern ENTRY_PATTERN = Pattern.compile(
             "\"([a-zA-Z0-9_]+)\"\\s*:\\s*(true|false|-?\\d+|\"[^\"]*\")");
@@ -41,7 +53,7 @@ public final class ConfigBackup {
     private ConfigBackup() {}
 
     public static String serialize(Map<String, Object> values) {
-        StringBuilder sb = new StringBuilder(256);
+        StringBuilder sb = new StringBuilder(384);
         sb.append("{\n");
         sb.append("  \"format\": \"").append(FORMAT_ID).append("\",\n");
         sb.append("  \"schema\": ").append(SCHEMA_VERSION);
@@ -58,8 +70,20 @@ public final class ConfigBackup {
             n = Palette.clamp(n, INT_MIN[i], INT_MAX[i]);
             sb.append(",\n  \"").append(key).append("\": ").append(n);
         }
+        for (int i = 0; i < STRING_KEYS.length; i++) {
+            String key = STRING_KEYS[i];
+            Object v = values == null ? null : values.get(key);
+            String s = v instanceof String ? normalizeString(key, (String) v) : STRING_DEFAULTS[i];
+            sb.append(",\n  \"").append(key).append("\": \"").append(s).append("\"");
+        }
         sb.append("\n}");
         return sb.toString();
+    }
+
+    private static String normalizeString(String key, String raw) {
+        if (Palette.BG_MODE_KEY.equals(key)) return Palette.normalizeBgMode(raw);
+        if (Palette.FLOW_THEME_KEY.equals(key)) return Palette.normalizeTheme(raw);
+        return raw == null ? "" : raw;
     }
 
     /**
@@ -99,6 +123,14 @@ public final class ConfigBackup {
                 }
             }
         }
+        for (int i = 0; i < STRING_KEYS.length; i++) {
+            String key = STRING_KEYS[i];
+            String token = raw.get(key);
+            if (token != null && token.length() >= 2 && token.startsWith("\"") && token.endsWith("\"")) {
+                String unquoted = token.substring(1, token.length() - 1);
+                parsed.put(key, normalizeString(key, unquoted));
+            }
+        }
         return parsed.isEmpty() ? null : parsed;
     }
 
@@ -109,6 +141,9 @@ public final class ConfigBackup {
         }
         for (int i = 0; i < INT_KEYS.length; i++) {
             map.put(INT_KEYS[i], prefs.getInt(INT_KEYS[i], INT_DEFAULTS[i]));
+        }
+        for (int i = 0; i < STRING_KEYS.length; i++) {
+            map.put(STRING_KEYS[i], prefs.getString(STRING_KEYS[i], STRING_DEFAULTS[i]));
         }
         return serialize(map);
     }
@@ -121,6 +156,7 @@ public final class ConfigBackup {
             Object val = entry.getValue();
             if (val instanceof Boolean) editor.putBoolean(entry.getKey(), (Boolean) val);
             else if (val instanceof Integer) editor.putInt(entry.getKey(), (Integer) val);
+            else if (val instanceof String) editor.putString(entry.getKey(), (String) val);
         }
         editor.apply();
         return true;

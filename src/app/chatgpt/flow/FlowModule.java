@@ -54,6 +54,21 @@ public final class FlowModule extends XposedModule {
     private volatile boolean performanceMode = true;
     private volatile boolean highRefreshRate = false;
     private volatile boolean sensorTiltEnabled = false;
+    private volatile String bgMode = Palette.BG_MODE_FLOW;
+    private volatile String flowTheme = Palette.THEME_AURORA;
+    private volatile int wallpaperBlur = Palette.DEFAULT_WALLPAPER_BLUR;
+    private volatile int wallpaperVeil = Palette.DEFAULT_WALLPAPER_VEIL;
+    private volatile long wallpaperVersion = 0L;
+    private volatile boolean bubbleGlassEnabled = true;
+    private volatile boolean codeBlockGlassEnabled = true;
+    private volatile boolean aiThinkingRimEnabled = true;
+    private volatile boolean typingEffectsEnabled = true;
+    private volatile android.graphics.Bitmap cachedWallpaper;
+    private long loadedWallpaperVersion = -1L;
+    private int loadedWallpaperBlur = -1;
+    private final AtomicBoolean wallpaperLoading = new AtomicBoolean();
+    private long aiStartedAt;
+    private long aiActiveUntil;
     private volatile int glassBlur=22,glassTint=38;
     private volatile ComposerOptics composerOptics = ComposerOptics.DEFAULT;
     private GlassHooks glass;
@@ -178,9 +193,16 @@ public final class FlowModule extends XposedModule {
     private void installGlassTouch() {
         try {
             hook(Activity.class.getMethod("dispatchTouchEvent", MotionEvent.class)).intercept(chain -> {
-                if (chain.getThisObject() == activity.get() && liquidGlassConfigured()) {
+                if (chain.getThisObject() == activity.get()) {
                     long now = SystemClock.uptimeMillis();
                     MotionEvent event = (MotionEvent) chain.getArg(0);
+                    if (typingEffectsEnabled && glass != null) {
+                        int act = event.getActionMasked();
+                        if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE || act == MotionEvent.ACTION_UP) {
+                            glass.noteTypingTouch(now);
+                        }
+                    }
+                    if (liquidGlassConfigured()) {
                     if (ValueAnimator.areAnimatorsEnabled()) {
                         glassPress.observe(event, now);
                     }
@@ -222,6 +244,7 @@ public final class FlowModule extends XposedModule {
                     if (needsWatch || glassPress.animating(now) || tabBarDrag.animating(now)
                             || hostSelectorDrag.animating(now)) {
                         schedule();
+                    }
                     }
                 }
                 return chain.proceed();
@@ -304,6 +327,8 @@ public final class FlowModule extends XposedModule {
         hostSelectorDrag.reset();
         gravityTilt.stop();
         scrollWatchUntil = 0;
+        aiActiveUntil = 0L;
+        aiStartedAt = 0L;
         renderSession.pause();
         if (scheduled) {
             scheduled = false;
@@ -616,16 +641,22 @@ public final class FlowModule extends XposedModule {
     }
     private void schedule() {
         long now = SystemClock.uptimeMillis();
+        boolean staticWallpaper = FlowRenderer.isGlobalStaticWallpaperActive();
+        boolean aiRim = aiRimAnimating(now);
+        boolean typingBurst = typingEffectsBurstAnimating(now);
+        boolean typingBreath = !typingBurst && typingEffectsAnimating(now);
         boolean interactive = liquidGlassConfigured()
                 && (glassPress.animating(now) || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
                         || now < scrollWatchUntil || gravityTilt.animating(now));
-        boolean fullRate = highRefreshRate && (enabled && strength > 0 || liquidGlassConfigured())
-                || (interactive && !performanceMode);
-        boolean pacedInteractive = interactive && performanceMode && !highRefreshRate;
-        boolean slowFlow = enabled && strength > 0 && !performanceMode;
+        boolean fullRate = highRefreshRate && ((enabled && strength > 0 && !staticWallpaper) || liquidGlassConfigured())
+                || (interactive && !performanceMode)
+                || typingBurst;
+        boolean pacedInteractive = (interactive && performanceMode && !highRefreshRate)
+                || ((aiRim || typingBreath) && !fullRate);
+        boolean slowFlow = enabled && strength > 0 && !performanceMode && !staticWallpaper;
         if (renderSession.isResumed() && versionOk && !scheduled
                 && (fullRate || pacedInteractive || slowFlow)
-                && (!nodes.isEmpty() || (glassFrameActive() && glass != null && glass.hasActiveSurfaces()))) {
+                && (!nodes.isEmpty() || typingBurst || typingBreath || (glassFrameActive() && glass != null && glass.hasActiveSurfaces()))) {
             scheduled = true;
             try {
                 Choreographer.getInstance().postFrameCallback(vsync);
@@ -639,13 +670,19 @@ public final class FlowModule extends XposedModule {
             scheduled = false;
             if (!renderSession.isResumed() || !versionOk) return;
             long now = SystemClock.uptimeMillis();
+            boolean staticWallpaper = FlowRenderer.isGlobalStaticWallpaperActive();
+            boolean aiRim = aiRimAnimating(now);
+            boolean typingBurst = typingEffectsBurstAnimating(now);
+            boolean typingBreath = !typingBurst && typingEffectsAnimating(now);
             boolean interactive = liquidGlassConfigured()
                     && (glassPress.animating(now) || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
                             || now < scrollWatchUntil || gravityTilt.animating(now));
-            boolean fullRate = highRefreshRate && (enabled && strength > 0 || liquidGlassConfigured())
+            boolean flowFullRate = highRefreshRate && ((enabled && strength > 0 && !staticWallpaper) || liquidGlassConfigured())
                     || (interactive && !performanceMode);
-            boolean pacedInteractive = interactive && performanceMode && !highRefreshRate;
-            boolean slowFlow = enabled && strength > 0 && !performanceMode;
+            boolean fullRate = flowFullRate || typingBurst;
+            boolean pacedInteractive = (interactive && performanceMode && !highRefreshRate)
+                    || ((aiRim || typingBreath) && !fullRate);
+            boolean slowFlow = enabled && strength > 0 && !performanceMode && !staticWallpaper;
             long minIntervalMs = fullRate ? 0L : pacedInteractive ? 30L : 60L;
             if (minIntervalMs > 0L && (pacedInteractive || slowFlow) && now - lastFlowFrameMs < minIntervalMs) {
                 schedule();
@@ -656,21 +693,22 @@ public final class FlowModule extends XposedModule {
                 scrollWatchUntil = Math.max(scrollWatchUntil, now + 220);
                 interactive = true;
                 pacedInteractive = performanceMode && !highRefreshRate;
-                fullRate = fullRate || !performanceMode;
+                flowFullRate = flowFullRate || !performanceMode;
+                fullRate = flowFullRate || typingBurst;
             }
             if (!fullRate && !pacedInteractive && !slowFlow) {
                 return;
             }
             animationTime = now;
             lastFlowFrameMs = now;
-            boolean flowMoved = slowFlow || (fullRate && enabled && strength > 0);
+            boolean flowMoved = !staticWallpaper && (slowFlow || (flowFullRate && enabled && strength > 0));
             if (flowMoved) {
                 redraw();
             }
-            if (glass != null && glassFrameActive()) glass.frame(animationTime, flowMoved, scrollMoved);
+            if (glass != null && (glassFrameActive() || typingBurst || typingBreath)) glass.frame(animationTime, flowMoved, scrollMoved);
             if (imeWindow.isActive()) {
                 if (!imeCompatActive()) requestImeUpdate();
-                else imeWindow.redraw(latestChatBase, speed, strength);
+                else if (flowMoved) imeWindow.redraw(latestChatBase, speed, strength);
             }
             if (fullRate || pacedInteractive || slowFlow) {
                 schedule();
@@ -780,9 +818,79 @@ public final class FlowModule extends XposedModule {
                 performanceMode=!highRefreshRate && (perf<0 || cursor.getInt(perf)!=0);
                 int sensor=cursor.getColumnIndex(GravityTilt.PREF_KEY);
                 sensorTiltEnabled=sensor>=0 && cursor.getInt(sensor)!=0;
+                int modeCol=cursor.getColumnIndex(Palette.BG_MODE_KEY);
+                bgMode=modeCol<0?Palette.BG_MODE_FLOW:Palette.normalizeBgMode(cursor.getString(modeCol));
+                int themeCol=cursor.getColumnIndex(Palette.FLOW_THEME_KEY);
+                flowTheme=themeCol<0?Palette.THEME_AURORA:Palette.normalizeTheme(cursor.getString(themeCol));
+                int wBlurCol=cursor.getColumnIndex(Palette.WALLPAPER_BLUR_KEY);
+                wallpaperBlur=wBlurCol<0?Palette.DEFAULT_WALLPAPER_BLUR:Palette.clamp(cursor.getInt(wBlurCol),0,25);
+                int wVeilCol=cursor.getColumnIndex(Palette.WALLPAPER_VEIL_KEY);
+                wallpaperVeil=wVeilCol<0?Palette.DEFAULT_WALLPAPER_VEIL:Palette.clamp(cursor.getInt(wVeilCol),0,70);
+                int wVerCol=cursor.getColumnIndex(Palette.WALLPAPER_VERSION_KEY);
+                wallpaperVersion=wVerCol<0?0L:cursor.getLong(wVerCol);
+                int bubbleCol=cursor.getColumnIndex(SettingsProvider.BUBBLE_GLASS_KEY);
+                bubbleGlassEnabled=bubbleCol<0 || cursor.getInt(bubbleCol)!=0;
+                int codeCol=cursor.getColumnIndex(SettingsProvider.CODE_BLOCK_GLASS_KEY);
+                codeBlockGlassEnabled=codeCol<0 || cursor.getInt(codeCol)!=0;
+                int rimCol=cursor.getColumnIndex(SettingsProvider.AI_THINKING_RIM_KEY);
+                aiThinkingRimEnabled=rimCol<0 || cursor.getInt(rimCol)!=0;
+                int typingCol=cursor.getColumnIndex(SettingsProvider.TYPING_EFFECTS_KEY);
+                typingEffectsEnabled=typingCol<0 || cursor.getInt(typingCol)!=0;
+                if (!typingEffectsEnabled && glass != null) {
+                    glass.resetTypingEffects();
+                }
+                if (!aiThinkingRimEnabled) {
+                    aiActiveUntil = 0L;
+                    aiStartedAt = 0L;
+                }
+                syncBackgroundVisuals(context);
             }
         } catch (Throwable error) { logOnce("Settings provider unavailable; using defaults", error); }
         finally { if (cursor != null) cursor.close(); }
+    }
+
+    private void syncBackgroundVisuals(Context context) {
+        int[] accents = Palette.BG_MODE_MATERIAL_YOU.equals(bgMode) ? Palette.readSystemAccents(context) : null;
+        if (!Palette.BG_MODE_WALLPAPER.equals(bgMode) || wallpaperVersion <= 0L) {
+            cachedWallpaper = null;
+            loadedWallpaperVersion = -1L;
+            loadedWallpaperBlur = -1;
+            FlowRenderer.configureGlobalStyle(bgMode, flowTheme, accents, null, wallpaperVeil);
+            return;
+        }
+        FlowRenderer.configureGlobalStyle(bgMode, flowTheme, null, cachedWallpaper, wallpaperVeil);
+        if (loadedWallpaperVersion == wallpaperVersion && loadedWallpaperBlur == wallpaperBlur && cachedWallpaper != null) {
+            return;
+        }
+        if (!wallpaperLoading.compareAndSet(false, true)) return;
+        final long targetVersion = wallpaperVersion;
+        final int targetBlur = wallpaperBlur;
+        final Context appContext = context.getApplicationContext();
+        new Thread(() -> {
+            android.graphics.Bitmap loaded = null;
+            try {
+                loaded = WallpaperStore.loadRemotePrepared(appContext, targetBlur);
+            } finally {
+                wallpaperLoading.set(false);
+            }
+            final android.graphics.Bitmap prepared = loaded;
+            handler.post(() -> {
+                if (Palette.BG_MODE_WALLPAPER.equals(bgMode) && wallpaperVersion == targetVersion && wallpaperBlur == targetBlur) {
+                    cachedWallpaper = prepared;
+                    loadedWallpaperVersion = targetVersion;
+                    loadedWallpaperBlur = targetBlur;
+                    FlowRenderer.configureGlobalStyle(bgMode, flowTheme, null, prepared, wallpaperVeil);
+                    if (renderSession.isResumed()) {
+                        redraw();
+                        if (glass != null) glass.changed();
+                        schedule();
+                    }
+                } else if (Palette.BG_MODE_WALLPAPER.equals(bgMode)
+                        && (wallpaperVersion != targetVersion || wallpaperBlur != targetBlur)) {
+                    syncBackgroundVisuals(appContext);
+                }
+            });
+        }, "flow-wallpaper-loader").start();
     }
     private void logOnce(String message, Throwable error) {
         if (errorsLogged.add(message)) log(6, TAG, message, error);
@@ -806,6 +914,43 @@ public final class FlowModule extends XposedModule {
     TabBarDragState hostSelectorDrag() { return hostSelectorDrag; }
     GravityTilt gravityTilt() { return gravityTilt; }
     boolean performanceMode() { return performanceMode; }
+    boolean bubbleGlassEnabled() { return bubbleGlassEnabled; }
+    boolean codeBlockGlassEnabled() { return codeBlockGlassEnabled; }
+    boolean aiThinkingRimEnabled() { return aiThinkingRimEnabled; }
+    boolean typingEffectsEnabled() { return renderSession.featureAllowed(typingEffectsEnabled, versionOk); }
+    boolean typingEffectsBurstAnimating(long now) {
+        return typingEffectsEnabled() && glass != null && glass.typingBurstAnimating(now);
+    }
+    boolean typingEffectsAnimating(long now) {
+        return typingEffectsEnabled() && glass != null && glass.typingAnimating(now);
+    }
+    void noteAiActivity(long now) {
+        if (!aiThinkingRimEnabled || !liquidGlassConfigured()) return;
+        if (aiRimAlpha(now) <= 0.005f) {
+            aiStartedAt = now;
+        }
+        aiActiveUntil = Math.max(aiActiveUntil, now + 750L);
+        schedule();
+    }
+    float aiRimAlpha(long now) {
+        if (!aiThinkingRimEnabled || aiActiveUntil <= 0L) return 0f;
+        if (now < aiActiveUntil) {
+            float fadeIn = aiStartedAt > 0L ? Math.min(1f, Math.max(0f, (now - aiStartedAt) / 260f)) : 1f;
+            return fadeIn * (2f - fadeIn);
+        }
+        long elapsed = now - aiActiveUntil;
+        if (elapsed >= 420L) {
+            aiActiveUntil = 0L;
+            aiStartedAt = 0L;
+            return 0f;
+        }
+        float u = 1f - elapsed / 420f;
+        return u * u;
+    }
+    boolean aiRimAnimating(long now) {
+        return aiThinkingRimEnabled && liquidGlassConfigured()
+                && glass != null && glass.composerAttached() && aiRimAlpha(now) > 0.005f;
+    }
     boolean isActiveDrag() {
         return tabBarDrag.isDragging() || hostSelectorDrag.isDragging();
     }
@@ -816,7 +961,7 @@ public final class FlowModule extends XposedModule {
     boolean footerFrostedConfigured(){return renderSession.visualsAllowed(enabled,footerFrosted,versionOk);}
     boolean glassFrameActive(){return glassConfigured() || footerFrostedConfigured();}
     boolean glassCollecting() {
-        return renderSession.featureAllowed(enabled || frostedEnabled || liquidGlassEnabled || footerFrosted, versionOk);
+        return renderSession.featureAllowed(enabled || frostedEnabled || liquidGlassEnabled || footerFrosted || typingEffectsEnabled, versionOk);
     }
     boolean glassBottomScrimActive(){return glassCollecting() && chatAttached();}
     boolean glassSceneActive() {

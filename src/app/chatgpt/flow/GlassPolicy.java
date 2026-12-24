@@ -5,7 +5,7 @@ public final class GlassPolicy {
     public static final int NONE = 0, BUTTON = 1, SWITCH = 2, INPUT = 3, VOICE = 4,
             MENU = 5, EXCLUDE = 6, SELECTED_TAB = 7, PLAIN_BUTTON = 8,
             COMPOSER_MENU = 9, MODE_TRACK = 10, PILL = 11, SETTINGS_CARD = 12,
-            TAB_BAR = 13;
+            TAB_BAR = 13, USER_BUBBLE = 14, CODE_BLOCK = 15;
 
     private GlassPolicy() {}
 
@@ -30,6 +30,8 @@ public final class GlassPolicy {
         if (inputTag(tag)) return INPUT;
         if (buttonTag(tag)) return BUTTON;
         if (cardTag(tag)) return SETTINGS_CARD;
+        if (codeBlockTag(tag)) return CODE_BLOCK;
+        if (bubbleTag(tag)) return USER_BUBBLE;
         return NONE;
     }
 
@@ -44,6 +46,8 @@ public final class GlassPolicy {
         if (current == SWITCH || parent == SWITCH) return SWITCH;
         if (current == BUTTON || parent == BUTTON) return BUTTON;
         if (current == SETTINGS_CARD || parent == SETTINGS_CARD) return SETTINGS_CARD;
+        if (current == CODE_BLOCK || parent == CODE_BLOCK) return CODE_BLOCK;
+        if (current == USER_BUBBLE || parent == USER_BUBBLE) return USER_BUBBLE;
         return current != NONE ? current : parent;
     }
 
@@ -59,6 +63,8 @@ public final class GlassPolicy {
                 || tag.equals("WritingBlockFollowUpComposer") || tag.equals("WritingBlockMagicEditComposer")
                 || tag.equals("ThemePreviewComposer")
                 || tag.equals("BrowserInput")
+                || tag.equals("ComposerTextField") || tag.equals("MultilineComposerTextField")
+                || tag.equals("SimpleTextField") || tag.equals("SimpleTextFieldLayout")
                 || tag.equals("MultilineComposerTextFieldContent") || tag.equals("MultilineComposerTextFieldContentImpl");
     }
 
@@ -98,6 +104,55 @@ public final class GlassPolicy {
                 || "PillTabRow".equals(tag)
                 || "PagerPillTabRow".equals(tag)
                 || "SiteTrafficAnalyticsRangeSelector".equals(tag);
+    }
+
+    public static boolean bubbleTag(String tag) {
+        if (tag == null) return false;
+        return tag.equals("MessageBubble") || tag.equals("MaybeMessageBubble")
+                || tag.equals("BubbleContent")
+                || tag.equals("CalpicoTextMessageBubble") || tag.equals("CalpicoTextMessageBubbleImpl")
+                || tag.equals("CalpicoUserMessageContent")
+                || tag.equals("AssistantQuoteMessageBubble")
+                || tag.equals("RemoteBubble") || tag.equals("CodexRemoteAsyncQuestionReplyBubble");
+    }
+
+    public static boolean codeBlockTag(String tag) {
+        if (tag == null) return false;
+        return tag.equals("CodeBlock") || tag.equals("CodeBlockImpl")
+                || tag.equals("CodeBlockWithPreviewOverlay")
+                || tag.equals("CalpicoMessageCodeBlock")
+                || tag.equals("SharedCodeBlockPreview")
+                || tag.equals("FullscreenCodeBlockPreviewPage");
+    }
+
+    public static boolean aiThinkingTag(String tag) {
+        if (tag == null) return false;
+        return tag.equals("ThinkingPlaceholderMessageContent")
+                || tag.equals("ThinkingWithDotPlaceholderMessageContent")
+                || tag.equals("ResponseLeadingDotPlaceholderMessageContent")
+                || tag.equals("PlaceholderMessageContent")
+                || tag.equals("CotV5ThinkingPlaceholderRow")
+                || tag.equals("CotV5ActiveTextRow")
+                || tag.equals("CotV5ActiveBrowserScreenshotRow")
+                || tag.equals("CotV5FadeInRow")
+                || tag.equals("DriftLoadingDotsContent")
+                || tag.equals("DriftLoadingDotsImpl")
+                || tag.equals("RippleLoadingDotsImpl")
+                || tag.equals("DotsTypingCapsule")
+                || tag.equals("CalpicoItemTypingIndicator")
+                || tag.equals("CalpicoTypingRowImpl")
+                || tag.equals("CalpicoGenerationProgress")
+                || tag.equals("StreamingDotWatch")
+                || tag.equals("Generating")
+                || tag.equals("AppBlockStreamingInlineContent");
+    }
+
+    public static boolean aiStreamingTextTag(String tag) {
+        if (tag == null) return false;
+        return tag.equals("MessageMarkdownContent")
+                || tag.equals("CalpicoMessageTextContent")
+                || tag.equals("ReasoningMarkdownText")
+                || tag.equals("CodexMarkdownContent");
     }
 
     public static boolean cardTag(String tag) {
@@ -204,6 +259,8 @@ public final class GlassPolicy {
 
     public static boolean menuTag(String tag) {
         if (tag.contains("StyleSheet")
+                || tag.contains("ContextMenuBox")
+                || tag.equals("CustomDictionaryTextContextMenuBox")
                 || tag.equals("SidebarLayout")
                 || tag.equals("CollapsibleSidebarLayout")
                 || tag.equals("ConversationSidebarLayout")
@@ -237,7 +294,8 @@ public final class GlassPolicy {
     public static boolean supportsLiquid(int kind) {
         return kind == INPUT || kind == BUTTON || kind == SWITCH || kind == VOICE
                 || kind == MODE_TRACK || kind == SELECTED_TAB || kind == COMPOSER_MENU
-                || kind == MENU || kind == PILL || kind == SETTINGS_CARD || kind == TAB_BAR;
+                || kind == MENU || kind == PILL || kind == SETTINGS_CARD || kind == TAB_BAR
+                || kind == USER_BUBBLE || kind == CODE_BLOCK;
     }
 
     public static boolean materialEnabled(int kind, boolean frosted, boolean liquid) {
@@ -259,6 +317,8 @@ public final class GlassPolicy {
         return role != INPUT
                 && !sidebarDrawer
                 && role != SETTINGS_CARD
+                && role != USER_BUBBLE
+                && role != CODE_BLOCK
                 && !(inSettings && role != PILL)
                 && !(pureFlowTopChrome && (role == BUTTON || role == PILL || role == SWITCH || role == VOICE))
                 && !compactMenuControl;
@@ -287,9 +347,13 @@ public final class GlassPolicy {
             return width >= 28 * density && width <= 280 * density
                     && height >= 28 * density && height <= 88 * density;
         }
-        if (role == COMPOSER_MENU || role == MENU || role == SETTINGS_CARD) {
+        if (role == COMPOSER_MENU || role == MENU || role == SETTINGS_CARD || role == CODE_BLOCK) {
             return width >= 120 * density && width <= 680 * density
                     && height >= 36 * density && height <= 1500 * density;
+        }
+        if (role == USER_BUBBLE) {
+            return width >= 36 * density && width <= 380 * density
+                    && height >= 28 * density && height <= 1500 * density;
         }
         return false;
     }
@@ -338,6 +402,8 @@ public final class GlassPolicy {
                 || pillLens(kind, width, height, density)
                 || modeTrack(kind, width, height, density)
                 || selected(kind, width, height, density, color, dark)
+                || kind == USER_BUBBLE && width >= 36 * density && height >= 28 * density
+                || kind == CODE_BLOCK && width >= 120 * density && height >= 44 * density
                 || (isMenu(kind) || kind == SETTINGS_CARD)
                         && (width >= 140 * density && height >= 36 * density || width >= 120 * density && height >= 72 * density);
         return container && eligible(kind, width, height, scopeWidth, scopeHeight, density, color, dark);
@@ -348,28 +414,35 @@ public final class GlassPolicy {
         if (kind == NONE || kind == EXCLUDE || kind == PLAIN_BUTTON || density <= 0
                 || !Float.isFinite(width) || !Float.isFinite(height)) return false;
         boolean menu = isMenu(kind) || kind == SETTINGS_CARD;
+        boolean bubble = kind == USER_BUBBLE;
+        boolean codeBlock = kind == CODE_BLOCK;
         float minDim = kind == PILL ? 26 * density : 28 * density;
-        float maxHeight = (menu ? 1500 : kind == INPUT ? 1200 : kind == PILL ? 96 : 240) * density;
+        float maxHeight = (codeBlock ? 3600 : (menu || bubble) ? 1600 : kind == INPUT ? 1200 : kind == PILL ? 96 : 240) * density;
         if (width < minDim || height < minDim || height > maxHeight) return false;
         float coverage = kind == SWITCH ? .25f : kind == PILL ? .62f : .68f;
         if (width < scopeWidth * coverage || height < scopeHeight * .6f) return false;
-        if (menu && width > 680 * density) return false;
+        if ((menu || codeBlock) && width > 680 * density) return false;
         if (kind == SETTINGS_CARD && width < 100 * density) return false;
+        if (bubble && (width < 36 * density || width > 380 * density)) return false;
+        if (codeBlock && (width < 120 * density || height < 44 * density)) return false;
         if (kind == PILL && (width < 44 * density || width > 640 * density)) return false;
-        if (kind != INPUT && kind != PILL && !menu && (width > 280 * density || height > 88 * density)) return false;
+        if (kind != INPUT && kind != PILL && !menu && !bubble && !codeBlock && (width > 280 * density || height > 88 * density)) return false;
         int a = color >>> 24;
         if (a < 20) return false;
         if (kind == MODE_TRACK) return a >= 160 && modeTrack(kind, width, height, density);
         if (menu && a < 160) return false;
+        if (bubble && a < 120) return false;
+        if (codeBlock && a < 140) return false;
         if (kind == PILL && a < 20) return false;
         int r = (color >>> 16) & 255, g = (color >>> 8) & 255, b = color & 255;
         if (kind == SELECTED_TAB && a >= 160) return true;
-        // A tagged, full-size panel or search bar is a backdrop even when near-black or near-white.
+        // A tagged, full-size panel, code block, or search bar is a backdrop even when near-black or near-white.
         if ((kind == INPUT && width >= 140 * density && height >= 40 * density
                 || kind == PILL && (width >= 120 * density && height >= 34 * density && a >= 28
                         || width >= 44 * density && height >= 26 * density && a >= 20 && a <= 160)
+                || codeBlock && width >= 120 * density && height >= 44 * density && a >= 140
                 || menu && (width >= 140 * density && height >= 36 * density || width >= 120 * density && height >= 72 * density))
-                && (kind == PILL || a >= 160)) return true;
+                && (kind == PILL || codeBlock || a >= 160)) return true;
         // Black vectors in light mode, and white vectors in dark mode, retain their paints.
         if (!dark && r < 65 && g < 65 && b < 65) return false;
         if (dark && r > 220 && g > 220 && b > 220) return false;

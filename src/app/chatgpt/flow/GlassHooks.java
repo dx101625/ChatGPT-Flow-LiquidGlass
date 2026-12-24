@@ -36,6 +36,8 @@ final class GlassHooks {
     private static final int IMAGES_TAB_HOST = 1 << 19;
     private static final int DOT_ROOM_HOST = 1 << 20;
     private static final int SEARCH_BAR_HOST = 1 << 21;
+    private static final int AI_THINKING_HOST = 1 << 22;
+    private static final int AI_STREAMING_TEXT_HOST = 1 << 23;
     private final FlowModule module;
     private final ClassLoader loader;
     private final ComposeSymbols symbols;
@@ -64,10 +66,13 @@ final class GlassHooks {
         final boolean inImagesTab;
         final boolean inDotRoom;
         final boolean inSearchBar;
+        final boolean inAiThinking;
+        final boolean inAiStreamingText;
         CachedKind(Object chain, int kind, boolean sidebar, boolean inSettings,
                    boolean inTabBar, boolean inTabBarContent, boolean inCodexTopBar,
                    boolean inCodexHome, boolean inCodexHostSelector,
-                   boolean inSimpleDot, boolean inImagesTab, boolean inDotRoom, boolean inSearchBar) {
+                   boolean inSimpleDot, boolean inImagesTab, boolean inDotRoom, boolean inSearchBar,
+                   boolean inAiThinking, boolean inAiStreamingText) {
             this.chain = chain;
             this.kind = kind;
             this.sidebar = sidebar;
@@ -81,6 +86,8 @@ final class GlassHooks {
             this.inImagesTab = inImagesTab;
             this.inDotRoom = inDotRoom;
             this.inSearchBar = inSearchBar;
+            this.inAiThinking = inAiThinking;
+            this.inAiStreamingText = inAiStreamingText;
         }
     }
     private static final class CachedRadii {
@@ -158,9 +165,31 @@ final class GlassHooks {
     private long selectorMovedAt;
     private WeakReference<Object> hostSelectorNodeRef = new WeakReference<>(null);
     private WeakReference<Object> tabBarPillNodeRef = new WeakReference<>(null);
+    private WeakReference<Object> composerNodeRef = new WeakReference<>(null);
     private WeakReference<Object> sidebarNodeRef = new WeakReference<>(null);
     private WeakReference<Object> sidebarCoordRef = new WeakReference<>(null);
     private WeakReference<View> backdropViewRef = new WeakReference<>(null);
+    private final ComposerTypingEffects typingEffects = new ComposerTypingEffects();
+    private WeakReference<Object> typingTextNodeRef = new WeakReference<>(null);
+    private WeakReference<Object> typingOverlayNodeRef = new WeakReference<>(null);
+    private WeakReference<Object> typingOverlayCoordRef = new WeakReference<>(null);
+    private final ThreadLocal<Integer> typingDrawDepth = new ThreadLocal<>();
+    private final ThreadLocal<Boolean> jellyReentering = new ThreadLocal<>();
+    private final android.graphics.Matrix tempCursorMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix tempEntryInvMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix tempOverlayInvMatrix = new android.graphics.Matrix();
+    private final float[] tempCursorPts = new float[4];
+    private final Map<Object, Float> streamingTextHeights = new WeakHashMap<>();
+    private final Paint aiRimOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint aiRimInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Matrix aiRimMatrix = new android.graphics.Matrix();
+    private final RectF aiRimRect = new RectF();
+    private android.graphics.SweepGradient aiRimShader;
+    private float aiRimCenterX = Float.NaN, aiRimCenterY = Float.NaN;
+    private static final int[] AI_RIM_COLORS = {
+            0xff4da6ff, 0xff8b5cf6, 0xffec4899, 0xffff8a4c, 0xff22d3ee, 0xff4da6ff
+    };
+    private static final float[] AI_RIM_STOPS = {0f, 0.22f, 0.46f, 0.68f, 0.86f, 1f};
     private boolean liveRefreshPending;
     private final Runnable liveRefreshTask = () -> {
         liveRefreshPending = false;
@@ -196,9 +225,12 @@ final class GlassHooks {
         boolean inImagesTab;
         boolean inDotRoom;
         boolean inSearchBar;
+        boolean inAiThinking;
+        boolean inAiStreamingText;
         Context previous;
         RectF injected;
         RectF composerPainted;
+        android.graphics.Matrix typingEntryMatrix;
     }
     GlassHooks(FlowModule module,ClassLoader loader,ComposeSymbols symbols) throws Exception {
         this.module=module;this.loader=loader;this.symbols=symbols;
@@ -338,6 +370,12 @@ final class GlassHooks {
                 if (GlassPolicy.searchBarTag(tag)) {
                     flags |= SEARCH_BAR_HOST;
                 }
+                if (GlassPolicy.aiThinkingTag(tag)) {
+                    flags |= AI_THINKING_HOST;
+                }
+                if (GlassPolicy.aiStreamingTextTag(tag)) {
+                    flags |= AI_STREAMING_TEXT_HOST;
+                }
                 result = flags | GlassPolicy.combine(result & ROLE_MASK, GlassPolicy.kind(tag));
             }
             return result;
@@ -354,6 +392,12 @@ final class GlassHooks {
         });
         restingPillFill.setStyle(Paint.Style.FILL);
         restingPillStroke.setStyle(Paint.Style.STROKE);
+        aiRimOuterPaint.setStyle(Paint.Style.STROKE);
+        aiRimOuterPaint.setStrokeCap(Paint.Cap.ROUND);
+        aiRimOuterPaint.setStrokeJoin(Paint.Join.ROUND);
+        aiRimInnerPaint.setStyle(Paint.Style.STROKE);
+        aiRimInnerPaint.setStrokeCap(Paint.Cap.ROUND);
+        aiRimInnerPaint.setStrokeJoin(Paint.Join.ROUND);
         inspectChatRoot=Proxy.newProxyInstance(loader,new Class<?>[]{function2},(proxy,method,args)->{
             if(method.getDeclaringClass()==Object.class)return objectMethod(proxy,method,args);
             if(Boolean.TRUE.equals(args[0]))return true;
@@ -402,8 +446,65 @@ final class GlassHooks {
             Context c=new Context();c.previous=current.get();c.node=chain.getArg(3);c.coordinator=chain.getArg(2);
             long size=(Long)chain.getArg(1);c.width=hi(size);c.height=lo(size);
             current.set(c);
-            try{return chain.proceed();}finally{if(c.previous==null)current.remove();else current.set(c.previous);}
+            boolean typingActive = module.typingEffectsEnabled() && (sceneBackdrop == null || !sceneBackdrop.isRecording());
+            boolean pushedTypingDepth = false;
+            try{
+                if(module.aiThinkingRimEnabled() && module.liquidGlassConfigured()
+                        && (sceneBackdrop==null || !sceneBackdrop.isRecording())){
+                    try{
+                        kind(c);
+                        if(c.inAiThinking){
+                            module.noteAiActivity(SystemClock.uptimeMillis());
+                        }else if(c.inAiStreamingText && c.node!=null && c.height>8f){
+                            Float prevH=streamingTextHeights.get(c.node);
+                            if(prevH!=null && c.height>prevH+1.5f){
+                                module.noteAiActivity(SystemClock.uptimeMillis());
+                            }
+                            if(prevH==null || Math.abs(c.height-prevH)>0.5f){
+                                streamingTextHeights.put(c.node,c.height);
+                            }
+                        }
+                    }catch(Throwable ignored){}
+                }
+                if (typingActive && isTypingDrawContext(c)) {
+                    Integer depth = typingDrawDepth.get();
+                    typingDrawDepth.set(depth == null ? 1 : depth + 1);
+                    pushedTypingDepth = true;
+                    try {
+                        Canvas entryCanvas = (Canvas) nativeCanvas.get(chain.getArg(0));
+                        if (entryCanvas != null) {
+                            c.typingEntryMatrix = new android.graphics.Matrix();
+                            entryCanvas.getMatrix(c.typingEntryMatrix);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                Object res = chain.proceed();
+                if (typingActive && c.node != null && isTypingOverlayContext(c)) {
+                    long now = SystemClock.uptimeMillis();
+                    if (typingEffects.needsFrame(now)) {
+                        try {
+                            Canvas targetCanvas = (Canvas) nativeCanvas.get(chain.getArg(0));
+                            if (targetCanvas != null) {
+                                locate(c);
+                                tempOverlayInvMatrix.setTranslate(-c.x, -c.y);
+                                typingEffects.drawOverlay(targetCanvas, tempOverlayInvMatrix,
+                                        module.glassDensity(), Palette.isDark(base), now);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                }
+                return res;
+            }finally{
+                if (pushedTypingDepth) {
+                    Integer depth = typingDrawDepth.get();
+                    if (depth == null || depth <= 1) typingDrawDepth.remove();
+                    else typingDrawDepth.set(depth - 1);
+                }
+                if(c.previous==null)current.remove();else current.set(c.previous);
+            }
         });
+        installTypingCursorLineHook(wrapper, paint);
+        installJellyTextHook();
         Method round=symbols.method("ol2","e",float.class,float.class,float.class,float.class,float.class,float.class,paint);
         Method circle=symbols.method("ol2","b",float.class,long.class,paint);
         // Rectangle, circle and round-rectangle fills; vector paths are intentionally retained.
@@ -430,7 +531,7 @@ final class GlassHooks {
                                 track(c.node);
                             }
                         }
-                    }else if(glassActive || flowActive){
+                    }else if(glassActive || flowActive || (notRecording && c!=null && module.typingEffectsEnabled())){
                         Object paintObject = m.equals(circle) ? chain.getArg(2) : chain.getArg(m.equals(round) ? 6 : 4);
                         Paint p = (Paint) nativePaint.get(paintObject);
                         if (p == null || p.getStyle() != Paint.Style.FILL) return chain.proceed();
@@ -448,7 +549,17 @@ final class GlassHooks {
                         }
                         int kind=kind(c);
                         float density=module.glassDensity();
-                        if(flowActive && (m.equals(rectangle) || m.equals(round))
+                        if(notRecording && module.typingEffectsEnabled() && (m.equals(rectangle) || m.equals(round))
+                                && isTypingDrawContext(c) && c.width >= 48f * density
+                                && rect.width() >= 0.5f * density && rect.width() <= 5.0f * density
+                                && rect.height() >= 10f * density && rect.height() <= 52f * density
+                                && rect.height() >= rect.width() * 3.0f){
+                            Canvas targetCanvas=(Canvas)nativeCanvas.get(chain.getThisObject());
+                            if(captureTypingCursor(c, targetCanvas, rect.centerX(), rect.top, rect.bottom, density)){
+                                handled=true;
+                            }
+                        }
+                        if(!handled && flowActive && (m.equals(rectangle) || m.equals(round))
                                 && !c.sidebar && !GlassPolicy.isMenu(kind) && kind!=GlassPolicy.INPUT
                                 && isFullScreenNeutralBacking(c,rect,p,density)){
                             if(autoMode && m.equals(rectangle) && isInFlowScreen(c)){
@@ -614,6 +725,10 @@ final class GlassHooks {
                         }
                         if(!handled && !c.inTabBarContent && isSolidFill(p)){
                             int effectiveKind=kind;
+                            if((effectiveKind==GlassPolicy.USER_BUBBLE && !module.bubbleGlassEnabled())
+                                    || (effectiveKind==GlassPolicy.CODE_BLOCK && !module.codeBlockGlassEnabled())){
+                                effectiveKind=GlassPolicy.NONE;
+                            }
                             if(effectiveKind==GlassPolicy.NONE && (c.inCodexTopBar || c.inCodexHome)
                                     && (m.equals(round) || m.equals(circle))
                                     && (p.getColor()>>>24)>=220
@@ -1708,7 +1823,10 @@ final class GlassHooks {
                         handled=true;
                     }
                 }
-                if(!handled && glassActive && (GlassPolicy.isMenu(role) || role==GlassPolicy.SETTINGS_CARD || role==GlassPolicy.INPUT || role==GlassPolicy.PILL
+                if(!handled && glassActive && (GlassPolicy.isMenu(role) || role==GlassPolicy.SETTINGS_CARD
+                        || (role==GlassPolicy.USER_BUBBLE && module.bubbleGlassEnabled())
+                        || (role==GlassPolicy.CODE_BLOCK && module.codeBlockGlassEnabled())
+                        || role==GlassPolicy.INPUT || role==GlassPolicy.PILL
                         || role==GlassPolicy.MODE_TRACK || role==GlassPolicy.SELECTED_TAB)){
                     if(!boundsComputed){path.computeBounds(rect,true);}
                     float density=module.glassDensity();
@@ -1846,6 +1964,7 @@ final class GlassHooks {
             c.inCodexHostSelector=cached.inCodexHostSelector;
             c.inSimpleDot=cached.inSimpleDot;c.inImagesTab=cached.inImagesTab;c.inDotRoom=cached.inDotRoom;
             c.inSearchBar=cached.inSearchBar;
+            c.inAiThinking=cached.inAiThinking;c.inAiStreamingText=cached.inAiStreamingText;
             return cached.kind;
         }
         Object cursor=node;int kind=GlassPolicy.NONE, ancestry=0;
@@ -1876,8 +1995,10 @@ final class GlassHooks {
         boolean inImagesTab = (ancestry & IMAGES_TAB_HOST) != 0;
         boolean inDotRoom = (ancestry & DOT_ROOM_HOST) != 0;
         boolean inSearchBar = (ancestry & SEARCH_BAR_HOST) != 0;
-        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome,inCodexHostSelector,inSimpleDot,inImagesTab,inDotRoom,inSearchBar));
-        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;c.inCodexHostSelector=inCodexHostSelector;c.inSimpleDot=inSimpleDot;c.inImagesTab=inImagesTab;c.inDotRoom=inDotRoom;c.inSearchBar=inSearchBar;
+        boolean inAiThinking = (ancestry & AI_THINKING_HOST) != 0;
+        boolean inAiStreamingText = (ancestry & AI_STREAMING_TEXT_HOST) != 0;
+        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome,inCodexHostSelector,inSimpleDot,inImagesTab,inDotRoom,inSearchBar,inAiThinking,inAiStreamingText));
+        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;c.inCodexHostSelector=inCodexHostSelector;c.inSimpleDot=inSimpleDot;c.inImagesTab=inImagesTab;c.inDotRoom=inDotRoom;c.inSearchBar=inSearchBar;c.inAiThinking=inAiThinking;c.inAiStreamingText=inAiStreamingText;
         return kind;
     }
     private float[] screenPosition(Object coordinator)throws Exception{
@@ -1929,7 +2050,8 @@ final class GlassHooks {
         // Skip unrounded rectangular wrapper boxes inside PILL scopes (e.g. outer bar tray around SettingsSearchBar).
         if (liquidRole == GlassPolicy.PILL && outline == null && rx <= 0f && ry <= 0f) return false;
         boolean composer = GlassPolicy.composerLens(liquidRole,rect.width(),rect.height(),density);
-        boolean menuPanel = (GlassPolicy.isMenu(liquidRole) || liquidRole == GlassPolicy.SETTINGS_CARD)
+        boolean menuPanel = (GlassPolicy.isMenu(liquidRole) || liquidRole == GlassPolicy.SETTINGS_CARD
+                || liquidRole == GlassPolicy.CODE_BLOCK)
                 && rect.width() >= 120f * density && rect.height() >= 72f * density;
         Context composerOwner = c;
         ComposerOptics optics = module.composerOptics();
@@ -1966,7 +2088,8 @@ final class GlassHooks {
                 float[] ancSize = panelLenses.get(anc);
                 if (ancSize != null && Math.abs(rect.width() - ancSize[0]) < 14f * density
                         && (Math.abs(rect.height() - ancSize[1]) < 14f * density
-                            || (liquidRole == GlassPolicy.SETTINGS_CARD && rect.height() <= ancSize[1] + 14f * density))) {
+                            || ((liquidRole == GlassPolicy.SETTINGS_CARD || liquidRole == GlassPolicy.CODE_BLOCK)
+                                && rect.height() <= ancSize[1] + 14f * density))) {
                     return true;
                 }
                 anc = parent.invoke(anc);
@@ -2078,15 +2201,62 @@ final class GlassHooks {
                 optics,module.frostedConfigured(),module.performanceMode(),recorder,cacheEpoch,liveValidator);
         if (drawn && currentLayoutNode != null) {
             if (composer) {
+                composerNodeRef = new WeakReference<>(c.node);
                 c.composerPainted = new RectF(rect);
                 c.composerPainted.offset(c.x, c.y);
                 composerOwner.composerPainted = c.composerPainted;
                 composerLenses.put(currentLayoutNode, new float[]{rect.width(), rect.height()});
+                if (module.aiThinkingRimEnabled()) {
+                    float rimAlpha = module.aiRimAlpha(time);
+                    if (rimAlpha > 0.005f) {
+                        drawAiThinkingRim(canvas, rect, rx, ry, outline, density, time, rimAlpha, Palette.isDark(base));
+                    }
+                }
             } else if (menuPanel) {
                 panelLenses.put(currentLayoutNode, new float[]{rect.width(), rect.height()});
             }
         }
         return drawn;
+    }
+
+    private void drawAiThinkingRim(Canvas canvas, RectF rect, float rx, float ry, Path outline,
+                                   float density, long time, float rimAlpha, boolean dark) {
+        if (canvas == null || rect.width() <= 4f || rect.height() <= 4f) return;
+        float cx = rect.centerX();
+        float cy = rect.centerY();
+        if (aiRimShader == null || Math.abs(cx - aiRimCenterX) > 2f || Math.abs(cy - aiRimCenterY) > 2f) {
+            aiRimCenterX = cx;
+            aiRimCenterY = cy;
+            aiRimShader = new android.graphics.SweepGradient(cx, cy, AI_RIM_COLORS, AI_RIM_STOPS);
+        }
+        float angle = ((time % 2600L) / 2600f) * 360f;
+        aiRimMatrix.setRotate(angle, cx, cy);
+        aiRimShader.setLocalMatrix(aiRimMatrix);
+
+        float pulse = 0.78f + 0.22f * (float) Math.sin(time * 0.0042);
+        int outerA = Palette.clamp(Math.round(255f * rimAlpha * pulse * (dark ? 0.36f : 0.30f)), 0, 255);
+        int innerA = Palette.clamp(Math.round(255f * rimAlpha * pulse * (dark ? 0.92f : 0.86f)), 0, 255);
+
+        aiRimOuterPaint.setShader(aiRimShader);
+        aiRimOuterPaint.setAlpha(outerA);
+        aiRimOuterPaint.setStrokeWidth(Math.max(3.5f * density, 4.5f));
+
+        aiRimInnerPaint.setShader(aiRimShader);
+        aiRimInnerPaint.setAlpha(innerA);
+        aiRimInnerPaint.setStrokeWidth(Math.max(1.6f * density, 2f));
+
+        if (outline != null) {
+            canvas.drawPath(outline, aiRimOuterPaint);
+            canvas.drawPath(outline, aiRimInnerPaint);
+            return;
+        }
+        float fallbackR = Math.min(Math.min(rect.width(), rect.height()) * 0.5f, 26f * density);
+        float radius = (rx > 0f && ry > 0f) ? Math.min(rx, ry) : fallbackR;
+        float inset = Math.max(0.8f * density, 1f);
+        aiRimRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
+        float innerR = Math.max(0f, radius - inset);
+        canvas.drawRoundRect(aiRimRect, innerR, innerR, aiRimOuterPaint);
+        canvas.drawRoundRect(aiRimRect, innerR, innerR, aiRimInnerPaint);
     }
     private float[] obtainPathRadii(Object layoutNode, Path path, RectF bounds) {
         if (layoutNode != null) {
@@ -2233,6 +2403,10 @@ final class GlassHooks {
         }
         return false;
     }
+    boolean composerAttached() {
+        Object node = composerNodeRef.get();
+        return node != null && module.glassNodeAttached(node);
+    }
     boolean hasActiveSurfaces(){
         if(backdrop==null)return false;
         for(NativePopup popup:popups.values()){PopupWindow w=popup.window.get();if(w!=null && w.isShowing())return true;}
@@ -2273,6 +2447,13 @@ final class GlassHooks {
         } else {
             if (module.tabBarDrag().animating(time)) invalidateSingleNode(tabBarPillNodeRef);
             if (module.hostSelectorDrag().animating(time)) invalidateSingleNode(hostSelectorNodeRef);
+            if (module.aiRimAnimating(time)) invalidateSingleNode(composerNodeRef);
+            if (module.typingEffectsEnabled() && typingEffects.needsFrame(time)) {
+                Object overlayNode = typingOverlayNodeRef.get();
+                Object textNode = typingTextNodeRef.get();
+                if (overlayNode != null) invalidateSingleNode(typingOverlayNodeRef);
+                if (textNode != null && textNode != overlayNode) invalidateSingleNode(typingTextNodeRef);
+            }
         }
         for(NativePopup popup:popups.values())if(popup.material!=null)popup.material.invalidateSelf();
     }
@@ -2288,12 +2469,204 @@ final class GlassHooks {
         kinds.clear();shadowDecisions.clear();pathRadiiCache.clear();tabBarPillCache.clear();invalidateAll();
         for(NativePopup popup:popups.values())applyPopup(popup);
     }
+    void noteTypingTouch(long now) {
+        typingEffects.noteTouchInteraction(now);
+    }
+
+    void resetTypingEffects() {
+        Object oldOverlay = typingOverlayNodeRef.get();
+        typingEffects.reset();
+        typingTextNodeRef.clear();
+        typingOverlayNodeRef.clear();
+        typingOverlayCoordRef.clear();
+        if (oldOverlay != null) invalidateNodeNowAndNextFrame(oldOverlay);
+    }
+
+    private void invalidateNodeNowAndNextFrame(Object node) {
+        if (node == null || invalidate == null) return;
+        WeakReference<Object> ref = new WeakReference<>(node);
+        invalidateSingleNode(ref);
+        module.postMain(() -> invalidateSingleNode(ref));
+    }
+
+    boolean typingBurstAnimating(long now) {
+        return typingEffects.isBurstAnimating(now) && hasAttachedTypingNode();
+    }
+
+    boolean typingAnimating(long now) {
+        return typingEffects.needsFrame(now) && hasAttachedTypingNode();
+    }
+
+    private boolean hasAttachedTypingNode() {
+        Object ov = typingOverlayNodeRef.get();
+        if (ov != null && module.glassNodeAttached(ov)) return true;
+        Object tx = typingTextNodeRef.get();
+        return tx != null && module.glassNodeAttached(tx);
+    }
+
+    private boolean isTypingDrawContext(Context c) {
+        if (c == null) return false;
+        try {
+            int k = kind(c);
+            return k == GlassPolicy.INPUT || c.inSearchBar;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean isTypingOverlayContext(Context c) {
+        if (c == null || c.node == null) return false;
+        Object overlayNode = typingOverlayNodeRef.get();
+        if (overlayNode == null || c.node != overlayNode) return false;
+        Object overlayCoord = typingOverlayCoordRef.get();
+        return overlayCoord == null || c.coordinator == overlayCoord;
+    }
+
+    private boolean captureTypingCursor(Context c, Canvas canvas, float localCx, float localTop, float localBottom, float density) {
+        if (canvas == null || localBottom <= localTop) return false;
+        try {
+            locate(c);
+        } catch (Throwable ignored) {
+            return false;
+        }
+        float nodeCx = localCx;
+        float nodeTop = localTop;
+        float nodeBottom = localBottom;
+        // Convert draw-call local coordinates into node-c local coordinates (preserving inner text scroll translation)
+        if (c.typingEntryMatrix != null && c.typingEntryMatrix.invert(tempEntryInvMatrix)) {
+            canvas.getMatrix(tempCursorMatrix);
+            tempCursorMatrix.postConcat(tempEntryInvMatrix);
+            tempCursorPts[0] = localCx;
+            tempCursorPts[1] = localTop;
+            tempCursorPts[2] = localCx;
+            tempCursorPts[3] = localBottom;
+            tempCursorMatrix.mapPoints(tempCursorPts);
+            nodeCx = (tempCursorPts[0] + tempCursorPts[2]) * 0.5f;
+            nodeTop = Math.min(tempCursorPts[1], tempCursorPts[3]);
+            nodeBottom = Math.max(tempCursorPts[1], tempCursorPts[3]);
+        }
+        float winCx = c.x + nodeCx;
+        float winTop = c.y + nodeTop;
+        float winBottom = c.y + nodeBottom;
+        if (winBottom - winTop < 6f * density) return false;
+        long now = SystemClock.uptimeMillis();
+        typingEffects.observeCursor(winCx, winTop, winBottom, density, Palette.isDark(base), now);
+        if (c.node != null) {
+            Object prevOverlay = typingOverlayNodeRef.get();
+            typingTextNodeRef = new WeakReference<>(c.node);
+            // Anchor directly on the active text node + coordinator so layout expansion never leaves a ghost caret on an ancestor RenderNode
+            typingOverlayNodeRef = new WeakReference<>(c.node);
+            typingOverlayCoordRef = new WeakReference<>(c.coordinator);
+            if (prevOverlay != null && prevOverlay != c.node) {
+                invalidateNodeNowAndNextFrame(prevOverlay);
+            }
+        }
+        module.glassWake();
+        return true;
+    }
+
+    /** Hook AndroidCanvas.drawLine(long, long, Paint) by unique parameter signature across all Compose builds. */
+    private void installTypingCursorLineHook(Class<?> wrapper, Class<?> paintClass) {
+        try {
+            Method drawLine = null;
+            for (Method m : wrapper.getDeclaredMethods()) {
+                if (m.getReturnType() != void.class) continue;
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 3 && p[0] == long.class && p[1] == long.class && p[2] == paintClass) {
+                    drawLine = m;
+                    break;
+                }
+            }
+            if (drawLine == null) return;
+            drawLine.setAccessible(true);
+            module.glassHook(drawLine, chain -> {
+                try {
+                    if (module.typingEffectsEnabled() && (sceneBackdrop == null || !sceneBackdrop.isRecording())) {
+                        Context c = current.get();
+                        if (c != null && isTypingDrawContext(c)) {
+                            float density = module.glassDensity();
+                            if (c.width >= 48f * density) {
+                                long p1 = (Long) chain.getArg(0);
+                                long p2 = (Long) chain.getArg(1);
+                                float x1 = hi(p1), y1 = lo(p1), x2 = hi(p2), y2 = lo(p2);
+                                float dx = Math.abs(x2 - x1);
+                                float dy = Math.abs(y2 - y1);
+                                if (dx <= 2.5f * density && dy >= 10f * density && dy <= 52f * density) {
+                                    Paint p = (Paint) nativePaint.get(chain.getArg(2));
+                                    if (p != null && p.getStrokeWidth() <= 5.5f * density) {
+                                        Canvas targetCanvas = (Canvas) nativeCanvas.get(chain.getThisObject());
+                                        float top = Math.min(y1, y2);
+                                        float bottom = Math.max(y1, y2);
+                                        if (captureTypingCursor(c, targetCanvas, (x1 + x2) * 0.5f, top, bottom, density)) {
+                                            return null;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                return chain.proceed();
+            });
+        } catch (Throwable error) {
+            module.glassError("Cannot install typing cursor hook", error);
+        }
+    }
+
+    /** Hook android.text.Layout.draw(Canvas) with a zero-overhead guard for bouncy Jelly Typing Text. */
+    private void installJellyTextHook() {
+        try {
+            Method layoutDraw = android.text.Layout.class.getDeclaredMethod("draw", Canvas.class);
+            layoutDraw.setAccessible(true);
+            module.glassHook(layoutDraw, chain -> {
+                if (!module.typingEffectsEnabled()) return chain.proceed();
+                Integer depth = typingDrawDepth.get();
+                if (depth == null || depth <= 0) return chain.proceed();
+                if (Boolean.TRUE.equals(jellyReentering.get())) return chain.proceed();
+                long now = SystemClock.uptimeMillis();
+                if (!typingEffects.hasActiveJelly(now)) return chain.proceed();
+                Canvas canvas = (Canvas) chain.getArg(0);
+                android.text.Layout textLayout = (android.text.Layout) chain.getThisObject();
+                Context c = current.get();
+                if (canvas == null || textLayout == null || c == null) return chain.proceed();
+                try { locate(c); } catch (Throwable ignored) { return chain.proceed(); }
+                // Build matrix mapping unified window coordinates -> Layout.draw local coordinates
+                android.graphics.Matrix winToLocal = new android.graphics.Matrix();
+                winToLocal.setTranslate(-c.x, -c.y);
+                if (c.typingEntryMatrix != null) {
+                    android.graphics.Matrix curM = new android.graphics.Matrix();
+                    android.graphics.Matrix curInv = new android.graphics.Matrix();
+                    canvas.getMatrix(curM);
+                    if (curM.invert(curInv)) {
+                        // nodeLocal -> layoutLocal = curInv * entryMatrix
+                        winToLocal.postConcat(c.typingEntryMatrix);
+                        winToLocal.postConcat(curInv);
+                    }
+                }
+                jellyReentering.set(Boolean.TRUE);
+                try {
+                    boolean handled = typingEffects.drawJellyLayout(canvas, winToLocal, module.glassDensity(), now,
+                            () -> textLayout.draw(canvas));
+                    if (handled) return null;
+                } catch (Throwable ignored) {
+                } finally {
+                    jellyReentering.remove();
+                }
+                return chain.proceed();
+            });
+        } catch (Throwable error) {
+            module.glassError("Jelly text hook unavailable; cursor & particles remain active", error);
+        }
+    }
+
     void foreground(){
         selectorX = Float.NaN;
         selectorMovedAt = 0;
         lastScrollSignature = Float.NaN;
         composerLenses.clear();
         panelLenses.clear();
+        streamingTextHeights.clear();
+        resetTypingEffects();
         if(sceneBackdrop!=null)sceneBackdrop.invalidateFrame();
         windowBackdrop.invalidate();
         if(backdrop!=null)backdrop.resetLiquid();
@@ -2306,11 +2679,14 @@ final class GlassHooks {
         clearComposerBackdrop();
         hostSelectorNodeRef.clear();
         tabBarPillNodeRef.clear();
+        composerNodeRef.clear();
         sidebarNodeRef.clear();
         sidebarCoordRef.clear();
+        resetTypingEffects();
         sidebarSurfaceWidth=0f;
         composerLenses.clear();
         panelLenses.clear();
+        streamingTextHeights.clear();
         scrollStates.clear();
         footerGradients.clear();topGradients.clear();settingsGradients.clear();sidebarGradients.clear();footerMaterials.clear();
         for(NativePopup popup:popups.values())restorePopup(popup);

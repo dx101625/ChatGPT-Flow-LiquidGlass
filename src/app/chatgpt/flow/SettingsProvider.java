@@ -8,13 +8,20 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.ParcelFileDescriptor;
+import java.io.File;
+import java.io.FileNotFoundException;
 
-/** Public, read-only visual preferences and verified ChatGPT hook heartbeat diagnostics. */
+/** Public, read-only visual preferences, cross-process wallpaper stream, and hook heartbeat diagnostics. */
 public final class SettingsProvider extends ContentProvider {
     public static final Uri URI = Uri.parse("content://io.github.dx101625.chatgptflow.liquidglass.settings/config");
     public static final String PREFS = "appearance";
     public static final String DIAG_PREFS = "diagnostics";
     static final String LIQUID_GLASS_PREF = "liquid_glass_independent";
+    static final String BUBBLE_GLASS_KEY = "bubble_glass_enabled";
+    static final String CODE_BLOCK_GLASS_KEY = "code_block_glass_enabled";
+    static final String AI_THINKING_RIM_KEY = "ai_thinking_rim_enabled";
+    static final String TYPING_EFFECTS_KEY = "typing_effects_enabled";
     private static final String CLEAR_UPGRADE_PREF = "apple_liquid_clear_v1";
 
     static synchronized void ensureClearDefaults(SharedPreferences prefs) {
@@ -59,7 +66,10 @@ public final class SettingsProvider extends ContentProvider {
                 "glass_enabled", "glass_blur", "glass_tint", "footer_frosted", "liquid_glass",
                 ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.REFRACTION_KEY,
                 ComposerOptics.DISPERSION_KEY, ComposerOptics.HIGHLIGHT_KEY,
-                FlowModule.HIGH_REFRESH_KEY, GravityTilt.PREF_KEY, FlowModule.PERFORMANCE_MODE_KEY
+                FlowModule.HIGH_REFRESH_KEY, GravityTilt.PREF_KEY, FlowModule.PERFORMANCE_MODE_KEY,
+                Palette.BG_MODE_KEY, Palette.FLOW_THEME_KEY,
+                Palette.WALLPAPER_BLUR_KEY, Palette.WALLPAPER_VEIL_KEY, Palette.WALLPAPER_VERSION_KEY,
+                BUBBLE_GLASS_KEY, CODE_BLOCK_GLASS_KEY, AI_THINKING_RIM_KEY, TYPING_EFFECTS_KEY
         });
         c.addRow(new Object[]{
                 p.getBoolean("enabled", true) ? 1 : 0,
@@ -77,10 +87,53 @@ public final class SettingsProvider extends ContentProvider {
                 Palette.clamp(p.getInt(ComposerOptics.HIGHLIGHT_KEY, ComposerOptics.DEFAULT_HIGHLIGHT), 0, 100),
                 p.getBoolean(FlowModule.HIGH_REFRESH_KEY, false) ? 1 : 0,
                 p.getBoolean(GravityTilt.PREF_KEY, false) ? 1 : 0,
-                p.getBoolean(FlowModule.PERFORMANCE_MODE_KEY, true) ? 1 : 0
+                p.getBoolean(FlowModule.PERFORMANCE_MODE_KEY, true) ? 1 : 0,
+                Palette.normalizeBgMode(p.getString(Palette.BG_MODE_KEY, Palette.BG_MODE_FLOW)),
+                Palette.normalizeTheme(p.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA)),
+                Palette.clamp(p.getInt(Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR), 0, 25),
+                Palette.clamp(p.getInt(Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL), 0, 70),
+                WallpaperStore.hasWallpaper(context) ? p.getLong(Palette.WALLPAPER_VERSION_KEY, 0L) : 0L,
+                p.getBoolean(BUBBLE_GLASS_KEY, true) ? 1 : 0,
+                p.getBoolean(CODE_BLOCK_GLASS_KEY, true) ? 1 : 0,
+                p.getBoolean(AI_THINKING_RIM_KEY, true) ? 1 : 0,
+                p.getBoolean(TYPING_EFFECTS_KEY, true) ? 1 : 0
         });
         c.setNotificationUri(context.getContentResolver(), URI);
         return c;
+    }
+
+    @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        if (uri == null || !URI.getAuthority().equals(uri.getAuthority())
+                || !"/wallpaper".equals(uri.getPath())) {
+            throw new FileNotFoundException("Unknown wallpaper URI");
+        }
+        if (!"r".equals(mode)) {
+            throw new SecurityException("Read-only wallpaper stream");
+        }
+        Context context = getContext();
+        if (context == null || !isAuthorizedWallpaperCaller(context)) {
+            throw new SecurityException("Unauthorized wallpaper caller");
+        }
+        File file = WallpaperStore.wallpaperFile(context);
+        if (!file.isFile() || file.length() <= 0L) {
+            throw new FileNotFoundException("No custom wallpaper configured");
+        }
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    private boolean isAuthorizedWallpaperCaller(Context context) {
+        int callingUid = Binder.getCallingUid();
+        if (callingUid == android.os.Process.myUid()) return true;
+        try {
+            String[] pkgs = context.getPackageManager().getPackagesForUid(callingUid);
+            if (pkgs != null) {
+                for (String pkg : pkgs) {
+                    if ("com.openai.chatgpt".equals(pkg)) return true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
     }
 
     private void recordHookHeartbeatIfAuthentic(Context context, Uri uri) {
@@ -116,7 +169,10 @@ public final class SettingsProvider extends ContentProvider {
         }
     }
 
-    @Override public String getType(Uri uri) { return "vnd.android.cursor.item/vnd.chatgpt.flow.config"; }
+    @Override public String getType(Uri uri) {
+        if (uri != null && "/wallpaper".equals(uri.getPath())) return "image/jpeg";
+        return "vnd.android.cursor.item/vnd.chatgpt.flow.config";
+    }
     @Override public Uri insert(Uri u, ContentValues v) { throw new UnsupportedOperationException("Read only"); }
     @Override public int delete(Uri u, String s, String[] a) { throw new UnsupportedOperationException("Read only"); }
     @Override public int update(Uri u, ContentValues v, String s, String[] a) { throw new UnsupportedOperationException("Read only"); }

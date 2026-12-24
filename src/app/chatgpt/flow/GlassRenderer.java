@@ -165,13 +165,15 @@ final class GlassRenderer {
                     || liquidRole == GlassPolicy.VOICE;
             boolean menu = GlassPolicy.isMenu(liquidRole);
             boolean settingsCard = liquidRole == GlassPolicy.SETTINGS_CARD;
+            boolean userBubble = liquidRole == GlassPolicy.USER_BUBBLE;
+            boolean codeBlock = liquidRole == GlassPolicy.CODE_BLOCK;
             boolean tabBar = liquidRole == GlassPolicy.TAB_BAR;
             boolean selector = selected && liquidRole == GlassPolicy.SELECTED_TAB;
             boolean sidebarPanel = menu && sidebarDrawer;
             boolean fullWidthSheet = menu && !sidebarPanel
                     && shape.width() >= viewportWidth * 0.88f && shape.height() >= 220f * density;
 
-            if (composer || pill || menu || settingsCard || tabBar || selector || modeTrack || control) {
+            if (composer || pill || menu || settingsCard || userBubble || codeBlock || tabBar || selector || modeTrack || control) {
                 float shortSide = Math.min(shape.width(), shape.height());
                 LiquidGlassRenderer.OpticsParams p = opticsParams;
                 if (customRadii != null && customRadii.length == 4) {
@@ -261,6 +263,36 @@ final class GlassRenderer {
                     p.tint = (tintA << 24) | (dark ? 0x00161a26 : 0x00fafcff);
                     p.rimStrength = 1.12f * rimScale;
                     p.innerShadow = dark ? 1.05f : 0.90f;
+                } else if (userBubble) {
+                    // User message bubbles over pure Flow/Wallpaper: preserve chromatic Dots blue bubbles,
+                    // give neutral bubbles a crisp luminous veil for 120Hz smooth scrolling & text contrast.
+                    p.bevel = Math.min(shortSide * 0.40f, density * (8.5f + 5.5f * refScale));
+                    p.refractAmount = density * 14.5f * refScale;
+                    p.dispersion = 0.30f * dispScale;
+                    p.blurPx = 0f;
+                    if (chromatic) {
+                        p.materialOpacity = 0.72f;
+                        p.tint = (0xa4 << 24) | tintColor;
+                    } else {
+                        float baseOp = Math.min(0.68f, (dark ? 0.42f : 0.48f) * Math.max(0.88f, panelScale));
+                        int tintA = Palette.clamp(Math.round((dark ? 108 : 128) * Math.max(0.88f, panelScale)), 72, 184);
+                        p.materialOpacity = baseOp;
+                        p.tint = (tintA << 24) | (dark ? 0x001c202c : 0x00ffffff);
+                    }
+                    p.rimStrength = 1.02f * rimScale;
+                    p.innerShadow = 0.76f;
+                } else if (codeBlock) {
+                    // Markdown code blocks over pure Flow/Wallpaper: legible frosted-sheen glass without blur cost.
+                    float baseOp = Math.min(0.76f, (dark ? 0.56f : 0.54f) * Math.max(0.90f, panelScale));
+                    int tintA = Palette.clamp(Math.round((dark ? 142 : 144) * Math.max(0.90f, panelScale)), 96, 198);
+                    p.bevel = Math.min(shortSide * 0.32f, density * (8f + 5f * refScale));
+                    p.refractAmount = density * 12f * refScale;
+                    p.dispersion = 0.24f * dispScale;
+                    p.blurPx = 0f;
+                    p.materialOpacity = baseOp;
+                    p.tint = (tintA << 24) | (dark ? 0x00161924 : 0x00fafcff);
+                    p.rimStrength = 0.94f * rimScale;
+                    p.innerShadow = 0.70f;
                 } else if (settingsCard) {
                     // Settings grouped rows: flush per-corner radii over pure FlowRenderer with bright soft optical sheen.
                     float baseOp = Math.min(0.68f, (dark ? 0.36f : 0.44f) * Math.max(0.85f, panelScale));

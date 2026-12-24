@@ -39,11 +39,15 @@
 
 <div align="center">
 
-| 主聊天页 · 悬浮水滴底栏 | 扩展探索页 · 液态玻璃瓷砖 | 设置页 · 全分组玻璃卡片 | 模块控制台 · 外观与光学 |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/images/showcase-home.png" width="196" alt="主聊天页与悬浮液态玻璃底栏" /> | <img src="docs/images/showcase-explore.png" width="196" alt="扩展探索页液态玻璃瓷砖" /> | <img src="docs/images/showcase-settings.png" width="196" alt="设置页无缝流光分组卡片" /> | <img src="docs/images/showcase-module-dark.png" width="196" alt="模块外观与光学参数深色界面" /> |
+| 主聊天页 | 扩展探索页 | 设置页 |
+| :---: | :---: | :---: |
+| <img src="docs/images/showcase-home.png" width="220" alt="主聊天页与悬浮液态玻璃底栏" /> | <img src="docs/images/showcase-explore.png" width="220" alt="扩展探索页液态玻璃瓷砖" /> | <img src="docs/images/showcase-settings.png" width="220" alt="设置页无缝流光分组卡片" /> |
 
-<p><sub>实拍于 ChatGPT <code>1.2026.349</code> · Android 13+ AGSL 实时折射 · 顶栏与底栏零白块隔断</sub></p>
+| 模块概览 | 背景与配色 | 玻璃与动效 |
+| :---: | :---: | :---: |
+| <img src="docs/images/showcase-module-overview.png" width="220" alt="模块概览交互沙盒与运行诊断" /> | <img src="docs/images/showcase-module-background.png" width="220" alt="背景模式与 6 套精选流光配色" /> | <img src="docs/images/showcase-module-glass.png" width="220" alt="光学预设与对话玻璃输入动效" /> |
+
+<p><sub>上排为 ChatGPT <code>1.2026.349</code> 实机效果 · 下排为 <code>v2.0.0-1225</code> 全新 Miuix 模块控制台</sub></p>
 
 </div>
 

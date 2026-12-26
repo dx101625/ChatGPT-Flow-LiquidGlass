@@ -32,6 +32,20 @@ final class GlassRenderer {
         return node;
     }
 
+    /** High-coverage opacity for the pure-Flow/Wallpaper sidebar drawer so underlying chat text never bleeds through. */
+    static float sidebarMaterialOpacity(boolean dark, float panelScale) {
+        float floor = dark ? 0.97f : 0.96f;
+        float scaled = floor + Math.max(0f, panelScale - 0.85f) * 0.04f;
+        return Math.min(0.99f, Math.max(floor, scaled));
+    }
+
+    /** Balanced glass veil alpha for the sidebar drawer: crisp list readability while keeping Flow/Wallpaper luminous. */
+    static int sidebarTintAlpha(boolean dark, float panelScale) {
+        float clampedScale = Math.max(0.88f, Math.min(1.45f, panelScale));
+        int base = dark ? 156 : 164;
+        return Palette.clamp(Math.round(base * clampedScale), dark ? 138 : 144, dark ? 212 : 216);
+    }
+
     boolean drawFaded(Canvas canvas, RectF bounds, Paint mask, float nodeX, float nodeY,
                       FlowRenderer backdrop, float viewportWidth, float viewportHeight, int base,
                       int speed, int strength, long frameTime, float density, int blurDp, int opacity) throws Exception {
@@ -170,8 +184,11 @@ final class GlassRenderer {
             boolean tabBar = liquidRole == GlassPolicy.TAB_BAR;
             boolean selector = selected && liquidRole == GlassPolicy.SELECTED_TAB;
             boolean sidebarPanel = menu && sidebarDrawer;
+            boolean tallDrawerSheet = menu && !sidebarPanel
+                    && viewportHeight > 0f && shape.height() >= viewportHeight * 0.72f
+                    && shape.width() >= 180f * density;
             boolean fullWidthSheet = menu && !sidebarPanel
-                    && shape.width() >= viewportWidth * 0.88f && shape.height() >= 220f * density;
+                    && (tallDrawerSheet || (shape.width() >= viewportWidth * 0.88f && shape.height() >= 220f * density));
 
             if (composer || pill || menu || settingsCard || userBubble || codeBlock || tabBar || selector || modeTrack || control) {
                 float shortSide = Math.min(shape.width(), shape.height());
@@ -319,10 +336,11 @@ final class GlassRenderer {
                         p.rimStrength = 1.04f * rimScale;
                         p.innerShadow = 0.80f;
                     } else if (sidebarPanel) {
-                        // Actual Sidebar drawer over pure smooth FlowRenderer: 0dp blur avoids 2.4M-px multi-pass
-                        // Gaussian blur during slide-in with visually identical smooth gradient output.
-                        float baseOp = Math.min(0.84f, (dark ? 0.64f : 0.70f) * Math.max(0.88f, panelScale));
-                        int tintA = Palette.clamp(Math.round((dark ? 162 : 178) * Math.max(0.88f, panelScale)), 118, 222);
+                        // Actual Sidebar drawer over pure smooth FlowRenderer/Wallpaper: keep 0dp blur to avoid
+                        // 2.4M-px multi-pass Gaussian blur jank during slide-in, and raise materialOpacity >= 0.96
+                        // so underlying chat conversation text never bleeds through or overlaps sidebar titles.
+                        float baseOp = sidebarMaterialOpacity(dark, panelScale);
+                        int tintA = sidebarTintAlpha(dark, panelScale);
                         p.bevel = Math.min(shortSide * 0.24f, density * (11f + 8f * refScale));
                         p.refractAmount = density * 18f * refScale;
                         p.dispersion = 0.36f * dispScale;
@@ -332,13 +350,18 @@ final class GlassRenderer {
                         p.rimStrength = 1.06f * rimScale;
                         p.innerShadow = 0.85f;
                     } else if (fullWidthSheet) {
-                        // Full-width BottomSheets (e.g. Work Mode config): soft blur melts underlying chat cleanly.
-                        float baseOp = Math.min(0.84f, (dark ? 0.64f : 0.70f) * Math.max(0.88f, panelScale));
-                        int tintA = Palette.clamp(Math.round((dark ? 162 : 178) * Math.max(0.88f, panelScale)), 118, 222);
+                        // Full-width BottomSheets & untagged tall drawer panels: stronger frosted veil + blur melts
+                        // underlying conversation text cleanly in both light and dark modes.
+                        float baseOp = tallDrawerSheet
+                                ? sidebarMaterialOpacity(dark, panelScale)
+                                : Math.min(0.90f, (dark ? 0.74f : 0.78f) * Math.max(0.88f, panelScale));
+                        int tintA = tallDrawerSheet
+                                ? Palette.clamp(Math.round((dark ? 196 : 208) * Math.max(0.88f, panelScale)), 176, 232)
+                                : Palette.clamp(Math.round((dark ? 170 : 186) * Math.max(0.88f, panelScale)), 126, 226);
                         p.bevel = Math.min(shortSide * 0.24f, density * (11f + 8f * refScale));
                         p.refractAmount = density * 18f * refScale;
                         p.dispersion = 0.36f * dispScale;
-                        p.blurPx = density * (powerSave ? 10f : 14f);
+                        p.blurPx = density * (tallDrawerSheet ? (powerSave ? 14f : 18f) : (powerSave ? 10f : 14f));
                         p.materialOpacity = baseOp;
                         p.tint = (tintA << 24) | (dark ? 0x00151821 : 0x00fafcff);
                         p.rimStrength = 1.06f * rimScale;

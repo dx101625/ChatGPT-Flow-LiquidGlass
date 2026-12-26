@@ -31,6 +31,7 @@ import io.github.libxposed.api.XposedModuleInterface;
 public final class FlowModule extends XposedModule {
     private static final String TAG = "ChatGPTFlow";
     private static final String CHAT_TAG = "ConversationScreenContentScaffold";
+    private static final String LOCAL_MIRROR_PREFS = "chatgpt_flow_local_mirror";
     private final AtomicBoolean installed = new AtomicBoolean();
     private final java.util.Set<String> errorsLogged = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -46,7 +47,7 @@ public final class FlowModule extends XposedModule {
     private long lastFlowFrameMs;
     private long scrollWatchUntil;
     private int installedChatBuild;
-    private boolean scheduled, observerRegistered, lifecycleRegistered, versionOk = true;
+    private boolean scheduled, observerRegistered, lifecycleRegistered, localMirrorLoaded, versionOk = true;
     private volatile boolean enabled = true;
     private volatile boolean frostedEnabled = true;
     private volatile boolean liquidGlassEnabled = true;
@@ -538,6 +539,7 @@ public final class FlowModule extends XposedModule {
                 || "CodexRemotePromptComposerContent".equals(tag)
                 || "CodexOnlyScreen".equals(tag)
                 || "YouScreen".equals(tag)
+                || "ExploreScreen".equals(tag)
                 || "DiscoveryHubScreen".equals(tag)
                 || "SkybridgeLauncherScreen".equals(tag)
                 || "SpacesScaffold".equals(tag)
@@ -768,7 +770,12 @@ public final class FlowModule extends XposedModule {
     }
 
     private void readSettings(Context context) {
+        if (!localMirrorLoaded) {
+            localMirrorLoaded = true;
+            loadLocalSettingsMirror(context);
+        }
         Cursor cursor = null;
+        boolean remoteSynced = false;
         try {
             android.net.Uri queryUri = SettingsProvider.URI;
             if (installedChatBuild > 0 && symbols != null) {
@@ -791,12 +798,6 @@ public final class FlowModule extends XposedModule {
                 frostedEnabled=g<0 || cursor.getInt(g)!=0;
                 int liquid=cursor.getColumnIndex("liquid_glass");
                 liquidGlassEnabled=liquid<0 || cursor.getInt(liquid)!=0;
-                if (!liquidGlassEnabled) {
-                    glassPress.reset();
-                    tabBarDrag.reset();
-                    hostSelectorDrag.reset();
-                    gravityTilt.stop();
-                }
                 int blur=cursor.getColumnIndex("glass_blur");
                 glassBlur=blur<0?22:Palette.clamp(cursor.getInt(blur),0,60);
                 int tint=cursor.getColumnIndex("glass_tint");
@@ -805,11 +806,11 @@ public final class FlowModule extends XposedModule {
                 int refraction=cursor.getColumnIndex(ComposerOptics.REFRACTION_KEY);
                 int dispersion=cursor.getColumnIndex(ComposerOptics.DISPERSION_KEY);
                 int highlight=cursor.getColumnIndex(ComposerOptics.HIGHLIGHT_KEY);
-                composerOptics=new ComposerOptics(
-                        transparency<0?ComposerOptics.DEFAULT_TRANSPARENCY:cursor.getInt(transparency),
-                        refraction<0?ComposerOptics.DEFAULT_REFRACTION:cursor.getInt(refraction),
-                        dispersion<0?ComposerOptics.DEFAULT_DISPERSION:cursor.getInt(dispersion),
-                        highlight<0?ComposerOptics.DEFAULT_HIGHLIGHT:cursor.getInt(highlight));
+                int tVal = transparency<0?ComposerOptics.DEFAULT_TRANSPARENCY:Palette.clamp(cursor.getInt(transparency),0,100);
+                int rVal = refraction<0?ComposerOptics.DEFAULT_REFRACTION:Palette.clamp(cursor.getInt(refraction),0,100);
+                int dVal = dispersion<0?ComposerOptics.DEFAULT_DISPERSION:Palette.clamp(cursor.getInt(dispersion),0,100);
+                int hVal = highlight<0?ComposerOptics.DEFAULT_HIGHLIGHT:Palette.clamp(cursor.getInt(highlight),0,100);
+                composerOptics=new ComposerOptics(tVal, rVal, dVal, hVal);
                 int footer=cursor.getColumnIndex("footer_frosted");
                 footerFrosted=footer<0 || cursor.getInt(footer)!=0;
                 int highRefresh=cursor.getColumnIndex(HIGH_REFRESH_KEY);
@@ -836,26 +837,108 @@ public final class FlowModule extends XposedModule {
                 aiThinkingRimEnabled=rimCol<0 || cursor.getInt(rimCol)!=0;
                 int typingCol=cursor.getColumnIndex(SettingsProvider.TYPING_EFFECTS_KEY);
                 typingEffectsEnabled=typingCol<0 || cursor.getInt(typingCol)!=0;
-                if (!typingEffectsEnabled && glass != null) {
-                    glass.resetTypingEffects();
-                }
-                if (!aiThinkingRimEnabled) {
-                    aiActiveUntil = 0L;
-                    aiStartedAt = 0L;
-                }
-                syncBackgroundVisuals(context);
+                remoteSynced = true;
+                saveLocalSettingsMirror(context, tVal, rVal, dVal, hVal);
             }
-        } catch (Throwable error) { logOnce("Settings provider unavailable; using defaults", error); }
+        } catch (Throwable error) { logOnce("Settings provider unavailable; using cached preferences", error); }
         finally { if (cursor != null) cursor.close(); }
+
+        if (!liquidGlassEnabled) {
+            glassPress.reset();
+            tabBarDrag.reset();
+            hostSelectorDrag.reset();
+            gravityTilt.stop();
+        }
+        if (!typingEffectsEnabled && glass != null) {
+            glass.resetTypingEffects();
+        }
+        if (!aiThinkingRimEnabled) {
+            aiActiveUntil = 0L;
+            aiStartedAt = 0L;
+        }
+        syncBackgroundVisuals(context, remoteSynced);
     }
 
-    private void syncBackgroundVisuals(Context context) {
+    private void loadLocalSettingsMirror(Context context) {
+        if (context == null) return;
+        try {
+            android.content.SharedPreferences m = context.getSharedPreferences(LOCAL_MIRROR_PREFS, Context.MODE_PRIVATE);
+            if (!m.getBoolean("has_snapshot", false)) return;
+            enabled = m.getBoolean("enabled", true);
+            speed = Palette.clamp(m.getInt("speed", 55), 1, 100);
+            strength = Palette.clamp(m.getInt("strength", 70), 0, 100);
+            imeCompat = m.getBoolean("ime_compat", false);
+            frostedEnabled = m.getBoolean("glass_enabled", true);
+            liquidGlassEnabled = m.getBoolean("liquid_glass", true);
+            glassBlur = Palette.clamp(m.getInt("glass_blur", 22), 0, 60);
+            glassTint = Palette.clamp(m.getInt("glass_tint", 38), 0, 100);
+            composerOptics = new ComposerOptics(
+                    Palette.clamp(m.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY), 0, 100),
+                    Palette.clamp(m.getInt(ComposerOptics.REFRACTION_KEY, ComposerOptics.DEFAULT_REFRACTION), 0, 100),
+                    Palette.clamp(m.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION), 0, 100),
+                    Palette.clamp(m.getInt(ComposerOptics.HIGHLIGHT_KEY, ComposerOptics.DEFAULT_HIGHLIGHT), 0, 100));
+            footerFrosted = m.getBoolean("footer_frosted", true);
+            highRefreshRate = m.getBoolean(HIGH_REFRESH_KEY, false);
+            performanceMode = !highRefreshRate && m.getBoolean(PERFORMANCE_MODE_KEY, true);
+            sensorTiltEnabled = m.getBoolean(GravityTilt.PREF_KEY, false);
+            bgMode = Palette.normalizeBgMode(m.getString(Palette.BG_MODE_KEY, Palette.BG_MODE_FLOW));
+            flowTheme = Palette.normalizeTheme(m.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA));
+            wallpaperBlur = Palette.clamp(m.getInt(Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR), 0, 25);
+            wallpaperVeil = Palette.clamp(m.getInt(Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL), 0, 70);
+            wallpaperVersion = m.getLong(Palette.WALLPAPER_VERSION_KEY, 0L);
+            bubbleGlassEnabled = m.getBoolean(SettingsProvider.BUBBLE_GLASS_KEY, true);
+            codeBlockGlassEnabled = m.getBoolean(SettingsProvider.CODE_BLOCK_GLASS_KEY, true);
+            aiThinkingRimEnabled = m.getBoolean(SettingsProvider.AI_THINKING_RIM_KEY, true);
+            typingEffectsEnabled = m.getBoolean(SettingsProvider.TYPING_EFFECTS_KEY, true);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void saveLocalSettingsMirror(Context context, int tVal, int rVal, int dVal, int hVal) {
+        if (context == null) return;
+        try {
+            context.getSharedPreferences(LOCAL_MIRROR_PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean("has_snapshot", true)
+                    .putBoolean("enabled", enabled)
+                    .putInt("speed", speed)
+                    .putInt("strength", strength)
+                    .putBoolean("ime_compat", imeCompat)
+                    .putBoolean("glass_enabled", frostedEnabled)
+                    .putBoolean("liquid_glass", liquidGlassEnabled)
+                    .putInt("glass_blur", glassBlur)
+                    .putInt("glass_tint", glassTint)
+                    .putInt(ComposerOptics.TRANSPARENCY_KEY, tVal)
+                    .putInt(ComposerOptics.REFRACTION_KEY, rVal)
+                    .putInt(ComposerOptics.DISPERSION_KEY, dVal)
+                    .putInt(ComposerOptics.HIGHLIGHT_KEY, hVal)
+                    .putBoolean("footer_frosted", footerFrosted)
+                    .putBoolean(HIGH_REFRESH_KEY, highRefreshRate)
+                    .putBoolean(PERFORMANCE_MODE_KEY, performanceMode)
+                    .putBoolean(GravityTilt.PREF_KEY, sensorTiltEnabled)
+                    .putString(Palette.BG_MODE_KEY, bgMode)
+                    .putString(Palette.FLOW_THEME_KEY, flowTheme)
+                    .putInt(Palette.WALLPAPER_BLUR_KEY, wallpaperBlur)
+                    .putInt(Palette.WALLPAPER_VEIL_KEY, wallpaperVeil)
+                    .putLong(Palette.WALLPAPER_VERSION_KEY, wallpaperVersion)
+                    .putBoolean(SettingsProvider.BUBBLE_GLASS_KEY, bubbleGlassEnabled)
+                    .putBoolean(SettingsProvider.CODE_BLOCK_GLASS_KEY, codeBlockGlassEnabled)
+                    .putBoolean(SettingsProvider.AI_THINKING_RIM_KEY, aiThinkingRimEnabled)
+                    .putBoolean(SettingsProvider.TYPING_EFFECTS_KEY, typingEffectsEnabled)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void syncBackgroundVisuals(Context context, boolean remoteSynced) {
         int[] accents = Palette.BG_MODE_MATERIAL_YOU.equals(bgMode) ? Palette.readSystemAccents(context) : null;
         if (!Palette.BG_MODE_WALLPAPER.equals(bgMode) || wallpaperVersion <= 0L) {
             cachedWallpaper = null;
             loadedWallpaperVersion = -1L;
             loadedWallpaperBlur = -1;
             FlowRenderer.configureGlobalStyle(bgMode, flowTheme, accents, null, wallpaperVeil);
+            if (remoteSynced && wallpaperVersion <= 0L) {
+                WallpaperStore.clearHostCache(context);
+            }
             return;
         }
         FlowRenderer.configureGlobalStyle(bgMode, flowTheme, null, cachedWallpaper, wallpaperVeil);
@@ -867,27 +950,29 @@ public final class FlowModule extends XposedModule {
         final int targetBlur = wallpaperBlur;
         final Context appContext = context.getApplicationContext();
         new Thread(() -> {
-            android.graphics.Bitmap loaded = null;
+            WallpaperStore.HostLoadResult result = null;
             try {
-                loaded = WallpaperStore.loadRemotePrepared(appContext, targetBlur);
+                result = WallpaperStore.loadHostPrepared(appContext, targetVersion, targetBlur);
             } finally {
                 wallpaperLoading.set(false);
             }
-            final android.graphics.Bitmap prepared = loaded;
+            final WallpaperStore.HostLoadResult loaded = result;
             handler.post(() -> {
                 if (Palette.BG_MODE_WALLPAPER.equals(bgMode) && wallpaperVersion == targetVersion && wallpaperBlur == targetBlur) {
-                    cachedWallpaper = prepared;
-                    loadedWallpaperVersion = targetVersion;
-                    loadedWallpaperBlur = targetBlur;
-                    FlowRenderer.configureGlobalStyle(bgMode, flowTheme, null, prepared, wallpaperVeil);
-                    if (renderSession.isResumed()) {
-                        redraw();
-                        if (glass != null) glass.changed();
-                        schedule();
+                    if (loaded != null && loaded.bitmap != null) {
+                        cachedWallpaper = loaded.bitmap;
+                        loadedWallpaperVersion = loaded.syncedExact ? targetVersion : loaded.resolvedVersion;
+                        loadedWallpaperBlur = targetBlur;
+                        FlowRenderer.configureGlobalStyle(bgMode, flowTheme, null, loaded.bitmap, wallpaperVeil);
+                        if (renderSession.isResumed()) {
+                            redraw();
+                            if (glass != null) glass.changed();
+                            schedule();
+                        }
                     }
                 } else if (Palette.BG_MODE_WALLPAPER.equals(bgMode)
                         && (wallpaperVersion != targetVersion || wallpaperBlur != targetBlur)) {
-                    syncBackgroundVisuals(appContext);
+                    syncBackgroundVisuals(appContext, remoteSynced);
                 }
             });
         }, "flow-wallpaper-loader").start();

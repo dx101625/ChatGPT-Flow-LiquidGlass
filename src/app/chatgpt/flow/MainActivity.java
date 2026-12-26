@@ -51,7 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MainActivity extends Activity {
     private static final long TAB_DURATION = 320;
     private static final int REQUEST_PICK_WALLPAPER = 0x4101;
-    private static final String VERSION = "2.0.0-1225";
+    private static final String VERSION = "2.0.1-1226";
     private static final AtomicBoolean RESTARTING = new AtomicBoolean();
     private static final List<String> CONTROL_IDS = Arrays.asList(
             "enabled", "speed", "strength", "glass_enabled", "glass_blur", "glass_tint",
@@ -1612,9 +1612,9 @@ public final class MainActivity extends Activity {
 
         section(parent, "版本信息", null);
         LinearLayout versions = card(parent);
-        info(versions, "chatgpt", BADGE_OPENAI, "适配 ChatGPT", "1.2026.307 – 1.2026.349");
+        info(versions, "chatgpt", BADGE_OPENAI, "适配 ChatGPT", "1.2026.307 – 1.2026.356");
         dividerInset(versions);
-        info(versions, "cpu", BADGE_SLATE, "构建版本", "2630709 – 2634921（含自动兼容）");
+        info(versions, "cpu", BADGE_SLATE, "构建版本", "2630709 – 2635606（含自动兼容）");
         dividerInset(versions);
         info(versions, "lsposed", BADGE_BLUE, "框架接口", "LSPosed API 102");
         space(parent, 20);

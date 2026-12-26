@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='chatgpt-flow-tests-') as test_dir:
  test_cp=os.pathsep.join((str(classes),cp))
  run('java',ROOT/'Compile.java','-source','8','-target','8','-encoding','UTF-8','-cp',test_cp,'-d',test_dir,*sorted((ROOT/'tests').glob('*.java')))
  run_cp=os.pathsep.join((test_dir,str(classes)))
- for test_name in ('PaletteTest','GlassPolicyTest','RenderSessionTest','FooterGradientRegistryTest','FooterFrostedGeometryTest','ConfigBackupTest','ComposerTypingEffectsTest'):
+ for test_name in ('PaletteTest','GlassPolicyTest','RenderSessionTest','FooterGradientRegistryTest','FooterFrostedGeometryTest','ConfigBackupTest','ComposerTypingEffectsTest','SidebarAndWallpaperCacheTest'):
   pkg_m=re.search(r'^\s*package\s+([\w.]+)\s*;',(ROOT/'tests'/f'{test_name}.java').read_text(encoding='utf-8'),re.M)
   run('java','-cp',run_cp,f'{pkg_m.group(1)}.{test_name}' if pkg_m else test_name)
 with zipfile.ZipFile(ROOT/'classes.jar','w') as z:

@@ -7,20 +7,44 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Zero-permission static wallpaper persistence, cross-process read via SettingsProvider#openFile,
+ * host-side offline mirror caching (survives module background kill on Chinese ROMs),
  * and one-shot pre-blurring so runtime drawing costs zero Gaussian blur overhead.
  */
 final class WallpaperStore {
     static final String FILE_NAME = "custom_wallpaper.jpg";
-    static final Uri WALLPAPER_URI = Uri.parse(
-            "content://io.github.dx101625.chatgptflow.liquidglass.settings/wallpaper");
+    static final String HOST_CACHE_FILE_NAME = "flow_cached_wallpaper.jpg";
+    static final String HOST_CACHE_META_NAME = "flow_cached_wallpaper.ver";
+    private static final String WALLPAPER_URI_STRING =
+            "content://io.github.dx101625.chatgptflow.liquidglass.settings/wallpaper";
     private static final int MAX_SAVE_EDGE = 2400;
     private static final int MAX_DECODE_EDGE = 1600;
+    private static final long MAX_HOST_CACHE_BYTES = 24L * 1024L * 1024L;
+
+    static Uri wallpaperUri() {
+        return Uri.parse(WALLPAPER_URI_STRING);
+    }
+
+    static final class HostLoadResult {
+        final Bitmap bitmap;
+        final long resolvedVersion;
+        final boolean syncedExact;
+
+        HostLoadResult(Bitmap bitmap, long resolvedVersion, boolean syncedExact) {
+            this.bitmap = bitmap;
+            this.resolvedVersion = resolvedVersion;
+            this.syncedExact = syncedExact;
+        }
+    }
 
     private WallpaperStore() {}
 
@@ -103,8 +127,12 @@ final class WallpaperStore {
     /** Loads and pre-blurs the custom wallpaper from the local module file (used in MainActivity preview). */
     static Bitmap loadLocalPrepared(Context context, int blurDp) {
         if (context == null) return null;
-        File file = wallpaperFile(context);
-        if (!file.isFile() || file.length() <= 0L) return null;
+        return loadFromFilePrepared(wallpaperFile(context), blurDp);
+    }
+
+    /** Loads and pre-blurs any local JPEG/PNG wallpaper file. */
+    static Bitmap loadFromFilePrepared(File file, int blurDp) {
+        if (file == null || !file.isFile() || file.length() <= 0L) return null;
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -120,13 +148,188 @@ final class WallpaperStore {
         }
     }
 
-    /** Loads and pre-blurs the custom wallpaper cross-process via SettingsProvider#openFile (used in ChatGPT). */
+    /** Host-private persistent storage directory (survives cache trims and excludes cloud backup). */
+    static File hostStorageDir(Context context) {
+        if (context == null) return null;
+        try {
+            File noBackup = context.getNoBackupFilesDir();
+            if (noBackup != null) return noBackup;
+        } catch (Throwable ignored) {
+        }
+        return context.getFilesDir();
+    }
+
+    static File hostCacheFile(File dir) {
+        return dir == null ? null : new File(dir, HOST_CACHE_FILE_NAME);
+    }
+
+    static File hostMetaFile(File dir) {
+        return dir == null ? null : new File(dir, HOST_CACHE_META_NAME);
+    }
+
+    static long readHostCachedVersion(File dir) {
+        if (dir == null) return 0L;
+        File img = hostCacheFile(dir);
+        File meta = hostMetaFile(dir);
+        if (img == null || meta == null || !img.isFile() || img.length() <= 0L || !meta.isFile()) {
+            return 0L;
+        }
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(meta), StandardCharsets.UTF_8))) {
+            String line = br.readLine();
+            if (line == null) return 0L;
+            long parsed = Long.parseLong(line.trim());
+            return parsed > 0L ? parsed : 0L;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    static void clearHostCache(Context context) {
+        clearHostCache(hostStorageDir(context));
+    }
+
+    static void clearHostCache(File dir) {
+        if (dir == null) return;
+        try {
+            File img = hostCacheFile(dir);
+            if (img != null && img.exists()) img.delete();
+        } catch (Throwable ignored) {
+        }
+        try {
+            File meta = hostMetaFile(dir);
+            if (meta != null && meta.exists()) meta.delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Atomically writes a streamed wallpaper copy and its version marker into the host's private directory.
+     * Existing good cache is never clobbered if the stream is empty, truncated, or invalid.
+     */
+    static boolean writeHostCacheFromStream(File dir, InputStream source, long targetVersion) {
+        if (dir == null || source == null || targetVersion <= 0L) return false;
+        if (!dir.exists() && !dir.mkdirs()) return false;
+        File imgTarget = hostCacheFile(dir);
+        File imgTemp = new File(dir, HOST_CACHE_FILE_NAME + ".tmp");
+        File metaTarget = hostMetaFile(dir);
+        File metaTemp = new File(dir, HOST_CACHE_META_NAME + ".tmp");
+        try {
+            long total = 0L;
+            byte[] header = new byte[12];
+            int headerLen = 0;
+            byte[] buf = new byte[8192];
+            try (FileOutputStream out = new FileOutputStream(imgTemp)) {
+                int n;
+                while ((n = source.read(buf)) >= 0) {
+                    if (n == 0) continue;
+                    if (headerLen < header.length) {
+                        int take = Math.min(n, header.length - headerLen);
+                        System.arraycopy(buf, 0, header, headerLen, take);
+                        headerLen += take;
+                    }
+                    total += n;
+                    if (total > MAX_HOST_CACHE_BYTES) {
+                        imgTemp.delete();
+                        return false;
+                    }
+                    out.write(buf, 0, n);
+                }
+                out.flush();
+            }
+            if (total <= 16L || !hasImageSignature(header, headerLen)) {
+                imgTemp.delete();
+                return false;
+            }
+            if (imgTarget.exists()) imgTarget.delete();
+            if (!imgTemp.renameTo(imgTarget)) {
+                imgTemp.delete();
+                return false;
+            }
+            try (FileOutputStream metaOut = new FileOutputStream(metaTemp)) {
+                metaOut.write((Long.toString(targetVersion) + "\n").getBytes(StandardCharsets.UTF_8));
+                metaOut.flush();
+            }
+            if (metaTarget.exists()) metaTarget.delete();
+            if (!metaTemp.renameTo(metaTarget)) {
+                metaTemp.delete();
+                return false;
+            }
+            return true;
+        } catch (Throwable ignored) {
+            imgTemp.delete();
+            metaTemp.delete();
+            return false;
+        }
+    }
+
+    private static boolean hasImageSignature(byte[] h, int len) {
+        if (len < 4) return false;
+        // JPEG: FF D8 FF
+        if ((h[0] & 0xff) == 0xff && (h[1] & 0xff) == 0xd8 && (h[2] & 0xff) == 0xff) return true;
+        // PNG: 89 50 4E 47
+        if ((h[0] & 0xff) == 0x89 && h[1] == 0x50 && h[2] == 0x4e && h[3] == 0x47) return true;
+        // WEBP: RIFF....WEBP
+        return len >= 12 && h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F'
+                && h[8] == 'W' && h[9] == 'E' && h[10] == 'B' && h[11] == 'P';
+    }
+
+    /** Single-IPC sync from module SettingsProvider into host-private cache (uses openInputStream to avoid fdsan double-close). */
+    static boolean syncRemoteToHostCache(Context context, long targetVersion) {
+        if (context == null || targetVersion <= 0L) return false;
+        File dir = hostStorageDir(context);
+        if (dir == null) return false;
+        try (InputStream in = context.getContentResolver().openInputStream(wallpaperUri())) {
+            if (in == null) return false;
+            return writeHostCacheFromStream(dir, in, targetVersion);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Offline-first wallpaper loader for ChatGPT host process:
+     * 1. Zero-IPC hit if host private mirror already matches targetVersion (immune to module background kill).
+     * 2. Single-IPC sync to host mirror when missing or version changed.
+     * 3. Graceful fallback to existing host mirror if module provider cannot be woken by ROM restrictions.
+     */
+    static HostLoadResult loadHostPrepared(Context context, long targetVersion, int blurDp) {
+        if (context == null) return new HostLoadResult(null, 0L, false);
+        File dir = hostStorageDir(context);
+        File cacheFile = hostCacheFile(dir);
+        long cachedVer = readHostCachedVersion(dir);
+
+        if (targetVersion > 0L && cachedVer == targetVersion && cacheFile != null && cacheFile.isFile() && cacheFile.length() > 0L) {
+            Bitmap cached = loadFromFilePrepared(cacheFile, blurDp);
+            if (cached != null) {
+                return new HostLoadResult(cached, targetVersion, true);
+            }
+        }
+
+        if (targetVersion > 0L && syncRemoteToHostCache(context, targetVersion)) {
+            Bitmap fresh = loadFromFilePrepared(cacheFile, blurDp);
+            if (fresh != null) {
+                return new HostLoadResult(fresh, targetVersion, true);
+            }
+        }
+
+        if (cacheFile != null && cacheFile.isFile() && cacheFile.length() > 0L) {
+            Bitmap fallback = loadFromFilePrepared(cacheFile, blurDp);
+            if (fallback != null) {
+                return new HostLoadResult(fallback, cachedVer, false);
+            }
+        }
+
+        Bitmap direct = loadRemotePrepared(context, blurDp);
+        return new HostLoadResult(direct, direct != null ? targetVersion : 0L, direct != null);
+    }
+
+    /** Direct cross-process load fallback via SettingsProvider#openFile. */
     static Bitmap loadRemotePrepared(Context context, int blurDp) {
         if (context == null) return null;
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
-            try (ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(WALLPAPER_URI, "r")) {
+            try (ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(wallpaperUri(), "r")) {
                 if (pfd == null) return null;
                 BitmapFactory.decodeFileDescriptor(pfd.getFileDescriptor(), null, bounds);
             }
@@ -135,7 +338,7 @@ final class WallpaperStore {
             opts.inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, MAX_DECODE_EDGE);
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
             Bitmap bmp;
-            try (ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(WALLPAPER_URI, "r")) {
+            try (ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(wallpaperUri(), "r")) {
                 if (pfd == null) return null;
                 bmp = BitmapFactory.decodeFileDescriptor(pfd.getFileDescriptor(), null, opts);
             }

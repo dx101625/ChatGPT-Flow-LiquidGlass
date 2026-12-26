@@ -72,6 +72,7 @@ public final class GlassPolicy {
         return tag.equals("ConversationSearchBar") || tag.equals("ConversationSearchPill")
                 || tag.equals("SettingsSearchBar") || tag.equals("BottomSearchBar")
                 || tag.equals("BottomSearchBarLayout") || tag.equals("DirectorySearchEntry")
+                || tag.equals("SearchBarRow")
                 || tag.equals("PluginsDirectorySearchEntry") || tag.equals("ScheduledAutomationsSearchBar")
                 || tag.equals("SearchBar") || tag.equals("SimpleSearchBar")
                 || tag.equals("SuggestionPill") || tag.equals("BusinessProfileStarterPill")
@@ -103,6 +104,7 @@ public final class GlassPolicy {
         return "CodexRemoteHomeHostSelector".equals(tag)
                 || "PillTabRow".equals(tag)
                 || "PagerPillTabRow".equals(tag)
+                || "PagerTabRow".equals(tag)
                 || "SiteTrafficAnalyticsRangeSelector".equals(tag);
     }
 
@@ -158,6 +160,9 @@ public final class GlassPolicy {
     public static boolean cardTag(String tag) {
         if (tag == null) return false;
         return tag.equals("YouItemCard")
+                || tag.equals("WorkspaceExploreCard") || tag.equals("DotsAssistantSetupCard")
+                || tag.equals("PublicDotListCard") || tag.equals("CalpicoDotApprovalCard")
+                || tag.equals("CustomDictionarySettingsScreenImpl")
                 || tag.endsWith("SettingsScreen") || tag.endsWith("SettingsContent")
                 || tag.equals("DotsCustomizeContent") || tag.equals("DotsCustomizeScreen")
                 || tag.equals("DotsConnectionsContent") || tag.equals("DotsConnectionsScreen")
@@ -200,7 +205,8 @@ public final class GlassPolicy {
 
     public static boolean exploreSubpageTag(String tag) {
         if (tag == null) return false;
-        return tag.equals("SitesHomeContent") || tag.equals("SitesHomeScreen")
+        return tag.equals("ExploreScreen")
+                || tag.equals("SitesHomeContent") || tag.equals("SitesHomeScreen")
                 || tag.equals("SpacesScaffold") || tag.equals("SpacesHomeContent") || tag.equals("SpacesHomeScreen")
                 || tag.equals("LibraryBrowserScreen") || tag.equals("LibraryBrowserContent") || tag.equals("LibraryContent")
                 || tag.equals("ProjectListScreenContent") || tag.equals("ProjectListScreen")

@@ -315,6 +315,8 @@ final class GlassHooks {
                 if ("Composer".equals(tag)) flags |= COMPOSER_HOST;
                 if ("FlowSidebarMaterialSurface".equals(tag) || "ConversationSidebar".equals(tag)
                         || "ConversationSidebarContent".equals(tag)
+                        || "ModalDrawerSheet".equals(tag) || "DrawerSheet".equals(tag)
+                        || "DrawerContent".equals(tag) || "DrawerSurface".equals(tag)
                         || (tag != null && tag.startsWith("Sidebar")
                                 && !tag.equals("SidebarLayout")
                                 && !tag.equals("SidebarContentWithTabBar")
@@ -1341,13 +1343,22 @@ final class GlassHooks {
             try{return chain.proceed();}
             finally{if(previous==null)buildingModeRow.remove();else buildingModeRow.set(previous);}
         });
+        Class<?> composerImplType = symbols.type("p550");
         boolean reorderedIndicator = symbols.uses321Signatures() && !symbols.uses328Signatures();
-        int rowModifier = reorderedIndicator ? 0 : 2;
-        int selectionModifier = reorderedIndicator ? 1 : 3;
-        int composerArgument = reorderedIndicator ? 2 : 1;
-        Method indicator = reorderedIndicator
-                ? symbols.method("vb6","z",modifier,modifier,symbols.type("p550"),int.class,boolean.class)
-                : symbols.method("vb6","z",int.class,symbols.type("p550"),modifier,modifier,boolean.class);
+        Method indicator;
+        try {
+            indicator = reorderedIndicator
+                    ? symbols.method("vb6","z",modifier,modifier,composerImplType,int.class,boolean.class)
+                    : symbols.method("vb6","z",int.class,composerImplType,modifier,modifier,boolean.class);
+        } catch (NoSuchMethodException swapped) {
+            reorderedIndicator = !reorderedIndicator;
+            indicator = reorderedIndicator
+                    ? symbols.method("vb6","z",modifier,modifier,composerImplType,int.class,boolean.class)
+                    : symbols.method("vb6","z",int.class,composerImplType,modifier,modifier,boolean.class);
+        }
+        final int rowModifier = reorderedIndicator ? 0 : 2;
+        final int selectionModifier = reorderedIndicator ? 1 : 3;
+        final int composerArgument = reorderedIndicator ? 2 : 1;
         indicator.setAccessible(true);
         module.glassHook(indicator,chain->{
             if(!Boolean.TRUE.equals(buildingModeRow.get()))return chain.proceed();
@@ -2173,7 +2184,7 @@ final class GlassHooks {
                 }
                 backdrop.drawClipped(rec, left, top, right, bottom, viewportWidth, viewportHeight, base, base,
                         module.flowVisualsEnabled(), module.glassSpeed(), module.glassStrength(), frameTime);
-                return false;
+                return sidebarDrawer;
             };
         }
         float[] customRadii = null;

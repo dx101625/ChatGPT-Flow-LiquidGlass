@@ -1,5 +1,19 @@
 # 更新记录
 
+## 2.0.1-1226
+
+- **完整精确适配 ChatGPT `1.2026.356`（`versionCode: 2635606`）**：
+  - 新增 `BUILD_2635606` 全套 Compose、流光背景、液态玻璃、底栏自适应胶囊、侧边栏选中对话、阴影清除与输入动效符号映射（含新版 `LayoutNode.O1` 活跃 modifier 字段、`NodeCoordinator.Z1` 及双具体阴影绘制器 `ms60`/`kx91`），三版本真实 DEX 全量字节码校验（`159/159`）全部 0 报错；
+  - 兼容 `1.2026.356` 中 `vb6#z`（`x9i0#y`）参数顺序变更，改为自动双序探测；同步补齐 `356` 新增 UI 标签（`ExploreScreen`、`SearchBarRow`、`PagerTabRow`、`WorkspaceExploreCard`、`DotsAssistantSetupCard`、`PublicDotListCard`、`CalpicoDotApprovalCard`、`CustomDictionarySettingsScreenImpl`）；
+- **修复划掉流光模块后台后重开 ChatGPT 丢失自定义壁纸的问题（[#4](https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/issues/4)）**：
+  - 新增 ChatGPT 宿主侧配置与壁纸本地持久化镜像（私有 `SharedPreferences` 快照 + `noBackupFilesDir/flow_cached_wallpaper.jpg` 单次 IPC 原子缓存）；
+  - 后续冷启动 ChatGPT 时改为**离线优先、0 IPC 瞬开加载**，即使在国产 ROM 上将模块从最近任务划掉或未开启后台关联启动，自定义壁纸与全部外观参数也不会丢失或回退默认；
+  - 同步改用 `ContentResolver.openInputStream` 单次流读取避免 Android 14+ `fdsan` 双重关闭风险，并修复远程失败时锁死版本号的边界缺陷；
+- **修复侧边栏侧滑预览透明度过高导致底层聊天文字重叠的问题（[#3](https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/issues/3)）**：
+  - 修复未收录版本走 `autoMode` 自动兼容兜底时侧边栏回调返回 `false` 导致面板跌至 `58%–63%` 半透明的漏洞；
+  - 将侧边栏纯净流光/壁纸玻璃遮盖率保底提升至 `≥ 96%`（深色 `≥ 97%`），扩充 `DrawerSheet` 等抽屉标签，并为高度 `≥ 72%` 屏高的竖向大抽屉增加 `14–18dp` 强模糊 + 高遮罩兜底，深浅色模式下会话列表文字均清晰可读；
+- 新增 `SidebarAndWallpaperCacheTest` 单元测试（共 8 组单元测试全量通过）。
+
 ## 2.0.0-1225
 
 > **2.0 视觉与交互大版本**：新增 6 套精选流光 / Material You / 0fps 自定义静态壁纸、对话气泡与代码块液态玻璃、AI 思考呼吸光边、全场景输入框能量动效三件套，以及全新 Miuix 风格设置控制台与浅色珍珠玻璃自适应图标。

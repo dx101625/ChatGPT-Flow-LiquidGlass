@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ChatGPT Flow · Liquid Glass</string>
+    <string name="module_description">Добавляет эффект Liquid Glass, плавные градиенты, статические обои и анимации ввода в ChatGPT для Android (libxposed API 102).</string>
+</resources>

@@ -177,8 +177,16 @@ final class GlassHooks {
     private final ThreadLocal<Boolean> jellyReentering = new ThreadLocal<>();
     private final android.graphics.Matrix tempCursorMatrix = new android.graphics.Matrix();
     private final android.graphics.Matrix tempEntryInvMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix tempOverlayCurMatrix = new android.graphics.Matrix();
     private final android.graphics.Matrix tempOverlayInvMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix tempJellyNodeToLayout = new android.graphics.Matrix();
+    private final android.graphics.Matrix tempJellyCurMatrix = new android.graphics.Matrix();
+    private final android.graphics.Matrix tempJellyCurInv = new android.graphics.Matrix();
+    private final android.graphics.Matrix[] typingEntryMatrixPool = new android.graphics.Matrix[8];
     private final float[] tempCursorPts = new float[4];
+    private final float[] tempScrollOrigin = new float[2];
+    private boolean layoutScrollTracked;
+    private float lastLayoutScrollX, lastLayoutScrollY;
     private final Map<Object, Float> streamingTextHeights = new WeakHashMap<>();
     private final Paint aiRimOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint aiRimInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -470,13 +478,15 @@ final class GlassHooks {
                 }
                 if (typingActive && isTypingDrawContext(c)) {
                     Integer depth = typingDrawDepth.get();
-                    typingDrawDepth.set(depth == null ? 1 : depth + 1);
+                    int nextDepth = depth == null ? 1 : depth + 1;
+                    typingDrawDepth.set(nextDepth);
                     pushedTypingDepth = true;
                     try {
                         Canvas entryCanvas = (Canvas) nativeCanvas.get(chain.getArg(0));
                         if (entryCanvas != null) {
-                            c.typingEntryMatrix = new android.graphics.Matrix();
-                            entryCanvas.getMatrix(c.typingEntryMatrix);
+                            android.graphics.Matrix m = acquireTypingEntryMatrix(nextDepth - 1);
+                            entryCanvas.getMatrix(m);
+                            c.typingEntryMatrix = m;
                         }
                     } catch (Throwable ignored) {}
                 }
@@ -487,10 +497,32 @@ final class GlassHooks {
                         try {
                             Canvas targetCanvas = (Canvas) nativeCanvas.get(chain.getArg(0));
                             if (targetCanvas != null) {
-                                locate(c);
-                                tempOverlayInvMatrix.setTranslate(-c.x, -c.y);
-                                typingEffects.drawOverlay(targetCanvas, tempOverlayInvMatrix,
-                                        module.glassDensity(), Palette.isDark(base), now);
+                                float density = module.glassDensity();
+                                targetCanvas.getMatrix(tempOverlayCurMatrix);
+                                if (c.typingEntryMatrix != null && tempOverlayCurMatrix.invert(tempOverlayInvMatrix)) {
+                                    // Map nodeLocal -> targetCanvasLocal = inv(curMatrix) * entryMatrix
+                                    tempOverlayInvMatrix.preConcat(c.typingEntryMatrix);
+                                } else {
+                                    tempOverlayInvMatrix.reset();
+                                }
+                                int clipSave = targetCanvas.save();
+                                try {
+                                    float pad = 6f * density;
+                                    tempCursorPts[0] = -pad;
+                                    tempCursorPts[1] = -pad;
+                                    tempCursorPts[2] = c.width + pad;
+                                    tempCursorPts[3] = c.height + pad;
+                                    tempOverlayInvMatrix.mapPoints(tempCursorPts);
+                                    targetCanvas.clipRect(
+                                            Math.min(tempCursorPts[0], tempCursorPts[2]),
+                                            Math.min(tempCursorPts[1], tempCursorPts[3]),
+                                            Math.max(tempCursorPts[0], tempCursorPts[2]),
+                                            Math.max(tempCursorPts[1], tempCursorPts[3]));
+                                    typingEffects.drawOverlay(targetCanvas, tempOverlayInvMatrix,
+                                            density, Palette.isDark(base), now);
+                                } finally {
+                                    targetCanvas.restoreToCount(clipSave);
+                                }
                             }
                         } catch (Throwable ignored) {}
                     }
@@ -2484,9 +2516,36 @@ final class GlassHooks {
         typingEffects.noteTouchInteraction(now);
     }
 
+    private android.graphics.Matrix acquireTypingEntryMatrix(int slot) {
+        if (slot >= 0 && slot < typingEntryMatrixPool.length) {
+            android.graphics.Matrix m = typingEntryMatrixPool[slot];
+            if (m == null) {
+                m = new android.graphics.Matrix();
+                typingEntryMatrixPool[slot] = m;
+            }
+            return m;
+        }
+        return new android.graphics.Matrix();
+    }
+
+    private Context findTypingAnchorContext(Context start) {
+        Object overlayNode = typingOverlayNodeRef.get();
+        if (overlayNode == null) return null;
+        Object overlayCoord = typingOverlayCoordRef.get();
+        Context nodeFallback = null;
+        for (Context cur = start; cur != null; cur = cur.previous) {
+            if (cur.node == overlayNode) {
+                if (overlayCoord == null || cur.coordinator == overlayCoord) return cur;
+                if (nodeFallback == null) nodeFallback = cur;
+            }
+        }
+        return nodeFallback;
+    }
+
     void resetTypingEffects() {
         Object oldOverlay = typingOverlayNodeRef.get();
         typingEffects.reset();
+        layoutScrollTracked = false;
         typingTextNodeRef.clear();
         typingOverlayNodeRef.clear();
         typingOverlayCoordRef.clear();
@@ -2535,15 +2594,10 @@ final class GlassHooks {
 
     private boolean captureTypingCursor(Context c, Canvas canvas, float localCx, float localTop, float localBottom, float density) {
         if (canvas == null || localBottom <= localTop) return false;
-        try {
-            locate(c);
-        } catch (Throwable ignored) {
-            return false;
-        }
         float nodeCx = localCx;
         float nodeTop = localTop;
         float nodeBottom = localBottom;
-        // Convert draw-call local coordinates into node-c local coordinates (preserving inner text scroll translation)
+        // Convert draw-call local coordinates into active text node's local space (strict inverse of drawOverlay)
         if (c.typingEntryMatrix != null && c.typingEntryMatrix.invert(tempEntryInvMatrix)) {
             canvas.getMatrix(tempCursorMatrix);
             tempCursorMatrix.postConcat(tempEntryInvMatrix);
@@ -2556,21 +2610,21 @@ final class GlassHooks {
             nodeTop = Math.min(tempCursorPts[1], tempCursorPts[3]);
             nodeBottom = Math.max(tempCursorPts[1], tempCursorPts[3]);
         }
-        float winCx = c.x + nodeCx;
-        float winTop = c.y + nodeTop;
-        float winBottom = c.y + nodeBottom;
-        if (winBottom - winTop < 6f * density) return false;
+        if (nodeBottom - nodeTop < 6f * density) return false;
+        Object prevOverlay = typingOverlayNodeRef.get();
+        if (c.node != null && prevOverlay != null && prevOverlay != c.node) {
+            // Switched to a different input field: reset physics so old node coordinates never mix
+            typingEffects.reset();
+            layoutScrollTracked = false;
+            invalidateNodeNowAndNextFrame(prevOverlay);
+        }
         long now = SystemClock.uptimeMillis();
-        typingEffects.observeCursor(winCx, winTop, winBottom, density, Palette.isDark(base), now);
+        typingEffects.observeCursor(nodeCx, nodeTop, nodeBottom, density, Palette.isDark(base), now);
         if (c.node != null) {
-            Object prevOverlay = typingOverlayNodeRef.get();
             typingTextNodeRef = new WeakReference<>(c.node);
-            // Anchor directly on the active text node + coordinator so layout expansion never leaves a ghost caret on an ancestor RenderNode
+            // Anchor directly on the active text node + coordinator so layout expansion never shifts or ghosts the caret
             typingOverlayNodeRef = new WeakReference<>(c.node);
             typingOverlayCoordRef = new WeakReference<>(c.coordinator);
-            if (prevOverlay != null && prevOverlay != c.node) {
-                invalidateNodeNowAndNextFrame(prevOverlay);
-            }
         }
         module.glassWake();
         return true;
@@ -2624,7 +2678,7 @@ final class GlassHooks {
         }
     }
 
-    /** Hook android.text.Layout.draw(Canvas) with a zero-overhead guard for bouncy Jelly Typing Text. */
+    /** Hook android.text.Layout.draw(Canvas) with a zero-allocation, anchor-scoped guard for Jelly Typing Text. */
     private void installJellyTextHook() {
         try {
             Method layoutDraw = android.text.Layout.class.getDeclaredMethod("draw", Canvas.class);
@@ -2634,30 +2688,44 @@ final class GlassHooks {
                 Integer depth = typingDrawDepth.get();
                 if (depth == null || depth <= 0) return chain.proceed();
                 if (Boolean.TRUE.equals(jellyReentering.get())) return chain.proceed();
-                long now = SystemClock.uptimeMillis();
-                if (!typingEffects.hasActiveJelly(now)) return chain.proceed();
                 Canvas canvas = (Canvas) chain.getArg(0);
                 android.text.Layout textLayout = (android.text.Layout) chain.getThisObject();
                 Context c = current.get();
                 if (canvas == null || textLayout == null || c == null) return chain.proceed();
-                try { locate(c); } catch (Throwable ignored) { return chain.proceed(); }
-                // Build matrix mapping unified window coordinates -> Layout.draw local coordinates
-                android.graphics.Matrix winToLocal = new android.graphics.Matrix();
-                winToLocal.setTranslate(-c.x, -c.y);
-                if (c.typingEntryMatrix != null) {
-                    android.graphics.Matrix curM = new android.graphics.Matrix();
-                    android.graphics.Matrix curInv = new android.graphics.Matrix();
-                    canvas.getMatrix(curM);
-                    if (curM.invert(curInv)) {
-                        // nodeLocal -> layoutLocal = curInv * entryMatrix
-                        winToLocal.postConcat(c.typingEntryMatrix);
-                        winToLocal.postConcat(curInv);
+                Context anchor = findTypingAnchorContext(c);
+                if (anchor == null || anchor.typingEntryMatrix == null) return chain.proceed();
+
+                long now = SystemClock.uptimeMillis();
+                // Track internal multiline scroll delta (nodeLocal offset of Layout origin) without allocating objects.
+                canvas.getMatrix(tempJellyCurMatrix);
+                if (anchor.typingEntryMatrix.invert(tempEntryInvMatrix)) {
+                    tempCursorMatrix.set(tempJellyCurMatrix);
+                    tempCursorMatrix.postConcat(tempEntryInvMatrix);
+                    tempScrollOrigin[0] = 0f;
+                    tempScrollOrigin[1] = 0f;
+                    tempCursorMatrix.mapPoints(tempScrollOrigin);
+                    if (layoutScrollTracked) {
+                        float scrollDx = tempScrollOrigin[0] - lastLayoutScrollX;
+                        float scrollDy = tempScrollOrigin[1] - lastLayoutScrollY;
+                        if (Math.abs(scrollDx) > 0.5f || Math.abs(scrollDy) > 0.5f) {
+                            typingEffects.onInnerScroll(scrollDx, scrollDy);
+                        }
                     }
+                    lastLayoutScrollX = tempScrollOrigin[0];
+                    lastLayoutScrollY = tempScrollOrigin[1];
+                    layoutScrollTracked = true;
                 }
+
+                if (!typingEffects.hasActiveJelly(now)) return chain.proceed();
+                // Map anchor nodeLocal -> Layout.draw local = inv(curMatrix) * entryMatrix
+                if (!tempJellyCurMatrix.invert(tempJellyCurInv)) return chain.proceed();
+                tempJellyNodeToLayout.set(anchor.typingEntryMatrix);
+                tempJellyNodeToLayout.postConcat(tempJellyCurInv);
+
                 jellyReentering.set(Boolean.TRUE);
                 try {
-                    boolean handled = typingEffects.drawJellyLayout(canvas, winToLocal, module.glassDensity(), now,
-                            () -> textLayout.draw(canvas));
+                    boolean handled = typingEffects.drawJellyLayout(canvas, tempJellyNodeToLayout,
+                            module.glassDensity(), now, () -> textLayout.draw(canvas));
                     if (handled) return null;
                 } catch (Throwable ignored) {
                 } finally {

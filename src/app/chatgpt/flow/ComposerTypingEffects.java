@@ -13,11 +13,12 @@ import android.graphics.RectF;
  * 3. Jelly Typing Text: squash-and-stretch bouncy entrance with composing-overlap dedup and zero ghosting.
  */
 final class ComposerTypingEffects {
-    private static final int MAX_PARTICLES = 56;
-    private static final int MAX_JELLY = 6;
-    private static final long JELLY_DURATION_MS = 300L;
-    private static final long CURSOR_IDLE_HOLD_MS = 1350L;
-    private static final long CURSOR_FADE_OUT_MS = 240L;
+    private static final int MAX_PARTICLES = 44;
+    private static final int MAX_JELLY = 3;
+    private static final long JELLY_DURATION_MS = 220L;
+    private static final long JELLY_MERGE_WINDOW_MS = 55L;
+    private static final long CURSOR_IDLE_HOLD_MS = 1100L;
+    private static final long CURSOR_FADE_OUT_MS = 220L;
     private static final long TOUCH_SUPPRESS_MS = 180L;
 
     // Curated luminous sky-blue & ice-cyan energy palette (matching clear native-inspired tone)
@@ -133,8 +134,37 @@ final class ComposerTypingEffects {
     }
 
     /**
-     * Observe native cursor position in unified canvas/screen coordinates.
-     * Detects typing (rightward step -> jelly span) and deletion (leftward step -> particle burst).
+     * Synchronizes active cursor and particle coordinates when a multiline composer scrolls internally,
+     * and clears stale jelly spans so scrolling never clips out unrelated lines.
+     */
+    void onInnerScroll(float dx, float dy) {
+        if (!Float.isFinite(dx) || !Float.isFinite(dy)) return;
+        if (Math.abs(dx) < 0.5f && Math.abs(dy) < 0.5f) return;
+        if (initialized) {
+            curX += dx;
+            targetX += dx;
+            curTop += dy;
+            targetTop += dy;
+            curBottom += dy;
+            targetBottom += dy;
+        }
+        for (Particle p : particles) {
+            if (p.active) {
+                p.x += dx;
+                p.y += dy;
+            }
+        }
+        clearAllJelly();
+    }
+
+    void clearAllJelly() {
+        for (JellySpan s : jellySpans) s.active = false;
+    }
+
+    /**
+     * Observe native cursor position in active text-node local coordinates.
+     * Detects typing (rightward step -> jelly span), line wraps (clean snap without diagonal slash),
+     * and deletion (leftward step -> particle burst).
      */
     void observeCursor(float x, float top, float bottom, float density, boolean dark, long now) {
         if (!Float.isFinite(x) || !Float.isFinite(top) || !Float.isFinite(bottom) || bottom <= top) return;
@@ -149,6 +179,7 @@ final class ComposerTypingEffects {
             curTop = targetTop = top;
             curBottom = targetBottom = bottom;
             velX = velTop = velBottom = 0f;
+            clearAllJelly();
             lastCursorSeenAt = now;
             lastMovedAt = now;
             lastStepAt = now;
@@ -162,34 +193,52 @@ final class ComposerTypingEffects {
         float dy = top - prevTop;
         boolean recentlyTouched = (now - lastTouchAt) <= TOUCH_SUPPRESS_MS;
 
-        // If cursor teleported far across screen (e.g. IME opened/closed or layout shifted), snap smoothly without spawning FX
-        if (Math.abs(dy) > lineH * 2.5f || Math.abs(dx) > 220f * d) {
+        // If cursor teleported far (e.g. message sent/cleared, IME resized, or multi-line jump),
+        // snap cleanly and drop stale jelly boxes so nothing clips unrelated text.
+        if (Math.abs(dy) > lineH * 2.2f || Math.abs(dx) > 190f * d) {
             curX = targetX = x;
             curTop = targetTop = top;
             curBottom = targetBottom = bottom;
             velX = velTop = velBottom = 0f;
+            clearAllJelly();
             lastCursorSeenAt = now;
+            lastMovedAt = now;
             lastStepAt = now;
             return;
         }
 
-        boolean sameLine = Math.abs(dy) <= lineH * 0.65f;
+        boolean sameLine = Math.abs(dy) <= lineH * 0.55f;
+        boolean wrappedForward = !sameLine && dy > lineH * 0.45f && dy <= lineH * 1.85f && x < prevX - 16f * d;
+        boolean wrappedBackward = !sameLine && dy < -lineH * 0.45f && dy >= -lineH * 1.85f && prevX < x - 16f * d;
+
         if (!recentlyTouched && (now - lastCursorSeenAt) <= 1800L) {
             if (sameLine && dx <= -3.5f * d && dx >= -72f * d) {
                 // Backspace deletion on same line: burst energy particles across deleted character box
                 spawnDeleteBurst(x, top, prevX, bottom, d, dark, now);
                 clearJellyRightOf(x - 2f * d);
-            } else if (!sameLine && dy < -lineH * 0.45f && prevX < x - 20f * d) {
+            } else if (wrappedBackward) {
                 // Wrapped line deletion back to previous line's end
                 spawnDeleteBurst(Math.max(0f, prevX - 14f * d), prevTop, prevX + 2f * d, prevBottom, d, dark, now);
-                clearJellyRightOf(prevX - 16f * d);
+                clearAllJelly();
             } else if (sameLine && dx >= 3.5f * d && dx <= 72f * d) {
                 // Character / short word typed: trigger bouncy jelly text span
                 spawnJellySpan(prevX, top, x, bottom, d, now);
+            } else if (wrappedForward) {
+                // Forward wrap to next line: drop old-line jelly to prevent mis-clipped lines on wrap/scroll
+                clearAllJelly();
             }
         }
 
-        if (Math.abs(dx) > 0.75f || Math.abs(dy) > 0.75f || Math.abs(bottom - prevBottom) > 0.75f) {
+        // On line wrap or large backward jump (e.g. clearing long text), snap X immediately
+        // so the energy cursor never slashes diagonally across the entire multiline box.
+        if (wrappedForward || wrappedBackward || (sameLine && dx < -72f * d)) {
+            curX = targetX = x;
+            curTop = targetTop = top;
+            curBottom = targetBottom = bottom;
+            velX = velTop = velBottom = 0f;
+            if (sameLine && dx < -72f * d) clearAllJelly();
+            lastMovedAt = now;
+        } else if (Math.abs(dx) > 0.75f || Math.abs(dy) > 0.75f || Math.abs(bottom - prevBottom) > 0.75f) {
             targetX = x;
             targetTop = top;
             targetBottom = bottom;
@@ -200,13 +249,14 @@ final class ComposerTypingEffects {
 
     private void spawnJellySpan(float left, float top, float right, float bottom, float d, long now) {
         float padX = 1.5f * d;
-        float padY = 2.0f * d;
+        float padY = 1.8f * d;
         float l = Math.min(left, right) - padX;
         float r = Math.max(left, right) + padX;
         float t = top - padY;
         float b = bottom + padY;
 
-        // Composing-state anti-ghosting dedup: merge/replace any overlapping active jelly span on same line
+        // Composing-state & fast-burst anti-ghosting dedup:
+        // merge overlapping or immediately adjacent rapid spans on the same row to keep Layout passes minimal.
         JellySpan slot = null;
         long oldestTime = Long.MAX_VALUE;
         JellySpan oldest = jellySpans[0];
@@ -215,10 +265,17 @@ final class ComposerTypingEffects {
                 s.active = false;
             }
             if (s.active) {
-                boolean sameRow = Math.abs((s.top + s.bottom) - (t + b)) < (b - t) * 1.1f;
+                boolean sameRow = Math.abs((s.top + s.bottom) - (t + b)) < (b - t) * 0.9f;
                 boolean overlaps = s.left <= r && s.right >= l;
-                if (sameRow && overlaps) {
+                boolean rapidAdjacent = sameRow && (now - s.bornAt) <= JELLY_MERGE_WINDOW_MS
+                        && l >= s.left - 4f * d && l <= s.right + 4f * d
+                        && (r - Math.min(s.left, l)) <= 64f * d;
+                if (sameRow && (overlaps || rapidAdjacent)) {
                     slot = s;
+                    if (rapidAdjacent && !overlaps) {
+                        l = Math.min(s.left, l);
+                        r = Math.max(s.right, r);
+                    }
                     break;
                 }
                 if (s.bornAt < oldestTime) {
@@ -306,29 +363,32 @@ final class ComposerTypingEffects {
         if (dt > 0.040f) dt = 0.040f;
 
         if (initialized) {
-            // Smooth spring-damper integration (snappy glide with gentle elastic feel)
-            float stiffness = 560f;
-            float damping = 36f;
+            // Sub-stepped spring-damper integration stays unconditionally stable even across 30-40ms frame spikes.
+            float stiffness = 580f;
+            float damping = 42f;
+            int subSteps = dt > 0.012f ? (int) Math.ceil(dt / 0.012f) : 1;
+            float subDt = dt / subSteps;
+            for (int i = 0; i < subSteps; i++) {
+                float ax = (targetX - curX) * stiffness - velX * damping;
+                velX += ax * subDt;
+                curX += velX * subDt;
 
-            float ax = (targetX - curX) * stiffness - velX * damping;
-            velX += ax * dt;
-            curX += velX * dt;
+                float at = (targetTop - curTop) * stiffness - velTop * damping;
+                velTop += at * subDt;
+                curTop += velTop * subDt;
+
+                float ab = (targetBottom - curBottom) * stiffness - velBottom * damping;
+                velBottom += ab * subDt;
+                curBottom += velBottom * subDt;
+            }
             if (Math.abs(targetX - curX) < 0.25f && Math.abs(velX) < 1.5f) {
                 curX = targetX;
                 velX = 0f;
             }
-
-            float at = (targetTop - curTop) * stiffness - velTop * damping;
-            velTop += at * dt;
-            curTop += velTop * dt;
             if (Math.abs(targetTop - curTop) < 0.25f && Math.abs(velTop) < 1.5f) {
                 curTop = targetTop;
                 velTop = 0f;
             }
-
-            float ab = (targetBottom - curBottom) * stiffness - velBottom * damping;
-            velBottom += ab * dt;
-            curBottom += velBottom * dt;
             if (Math.abs(targetBottom - curBottom) < 0.25f && Math.abs(velBottom) < 1.5f) {
                 curBottom = targetBottom;
                 velBottom = 0f;
@@ -584,6 +644,9 @@ final class ComposerTypingEffects {
 
     // Accessors for unit tests
     float currentCursorX() { return curX; }
+    float currentCursorTop() { return curTop; }
+    float targetCursorX() { return targetX; }
+    float targetCursorTop() { return targetTop; }
     int activeParticleCount(long now) {
         int c = 0;
         for (Particle p : particles) if (p.active && (now - p.bornAt) < p.lifeMs) c++;

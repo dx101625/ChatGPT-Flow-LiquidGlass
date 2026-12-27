@@ -46,12 +46,37 @@ public final class ComposerTypingEffectsTest {
         fx.observeCursor(100f, 40f, 96f, d, false, t + 100L);
         check(fx.activeJellyCount(t + 100L) == 0, "tapping to move caret must not spawn jelly text");
 
-        // 6. Idle blur/dismissal fades out cursor and returns to 0fps sleep
-        long idleEnd = t + 2000L;
+        // 6. Multiline forward wrap snaps cleanly without diagonal slash and clears old-line jelly
+        t += 200L;
+        fx.observeCursor(300f, 40f, 96f, d, false, t);
+        fx.observeCursor(330f, 40f, 96f, d, false, t + 60L);
+        check(fx.activeJellyCount(t + 60L) == 1, "typing near line end spawns jelly span");
+        fx.observeCursor(42f, 104f, 160f, d, false, t + 120L);
+        check(Math.abs(fx.currentCursorX() - 42f) < 0.01f && Math.abs(fx.currentCursorTop() - 104f) < 0.01f,
+                "forward line wrap should snap cursor cleanly to new line without diagonal drag");
+        check(fx.activeJellyCount(t + 120L) == 0, "forward line wrap clears previous-line jelly spans");
+
+        // 7. Multiline internal scroll translates cursor/particles in lockstep and drops stale jelly
+        t += 160L;
+        fx.observeCursor(84f, 104f, 160f, d, false, t);
+        check(fx.activeJellyCount(t) == 1, "typing on second line spawns jelly span");
+        fx.onInnerScroll(0f, -64f);
+        check(Math.abs(fx.targetCursorTop() - 40f) < 0.01f, "inner vertical scroll shifts cursor Y in lockstep");
+        check(fx.activeJellyCount(t) == 0, "inner scroll clears stale jelly spans so adjacent lines are never mis-clipped");
+
+        // 8. Rapid multi-character burst merges & caps jelly spans to <= 3 for smooth multiline FPS
+        for (int i = 0; i < 8; i++) {
+            t += 20L;
+            fx.observeCursor(84f + (i + 1) * 18f, 40f, 96f, d, false, t);
+        }
+        check(fx.activeJellyCount(t) <= 3, "rapid typing keeps active jelly spans bounded to <= 3");
+
+        // 9. Idle blur/dismissal fades out cursor and returns to 0fps sleep
+        long idleEnd = t + 1800L;
         fx.step(idleEnd);
         check(!fx.needsFrame(idleEnd), "idle cursor after timeout must return to 0fps");
 
-        System.out.println("PASS: composer energy cursor spring, delete particles, jelly text dedup, touch suppression and 0fps idle");
+        System.out.println("PASS: composer energy cursor spring, multiline wrap/scroll alignment, delete particles, jelly dedup and 0fps idle");
     }
 
     private static void check(boolean ok, String message) {

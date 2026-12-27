@@ -276,6 +276,7 @@ public final class GlassPolicy {
         return tag.startsWith("Sidebar") || tag.equals("ConversationSidebar") || tag.equals("ConversationSidebarContent")
                 || tag.equals("FlowSidebarMaterialSurface")
                 || tag.equals("SidebarContentLayer")
+                || tag.equals("DrawerContent") || tag.equals("DrawerSurface")
                 || tag.contains("PopupMenu") || tag.contains("ContextMenu")
                 || tag.contains("Dropdown") || tag.contains("Popover")
                 || tag.contains("BottomSheet")

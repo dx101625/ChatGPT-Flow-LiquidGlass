@@ -24,23 +24,47 @@ public final class FlowRenderer {
     private static volatile String globalBgMode = Palette.BG_MODE_FLOW;
     private static volatile String globalFlowTheme = Palette.THEME_AURORA;
     private static volatile int[] globalMaterialAccents;
-    private static volatile Bitmap globalWallpaper;
+    private static volatile Bitmap globalWallpaperLight;
+    private static volatile Bitmap globalWallpaperDark;
     private static volatile int globalWallpaperVeil = Palette.DEFAULT_WALLPAPER_VEIL;
     private static volatile long globalStyleVersion = 1L;
 
     static void configureGlobalStyle(String bgMode, String flowTheme, int[] materialAccents,
                                      Bitmap wallpaper, int wallpaperVeil) {
+        configureGlobalStyle(bgMode, flowTheme, materialAccents, wallpaper, null, wallpaperVeil);
+    }
+
+    static void configureGlobalStyle(String bgMode, String flowTheme, int[] materialAccents,
+                                     Bitmap lightWallpaper, Bitmap darkWallpaper, int wallpaperVeil) {
         globalBgMode = Palette.normalizeBgMode(bgMode);
         globalFlowTheme = Palette.normalizeTheme(flowTheme);
         globalMaterialAccents = materialAccents;
-        globalWallpaper = wallpaper;
+        globalWallpaperLight = lightWallpaper;
+        globalWallpaperDark = darkWallpaper;
         globalWallpaperVeil = Palette.clamp(wallpaperVeil, 0, 70);
         globalStyleVersion++;
     }
 
+    private static boolean validBitmap(Bitmap bmp) {
+        return bmp != null && !bmp.isRecycled();
+    }
+
+    private static Bitmap activeWallpaperFor(boolean darkBase) {
+        if (darkBase) {
+            Bitmap d = globalWallpaperDark;
+            if (validBitmap(d)) return d;
+            Bitmap l = globalWallpaperLight;
+            return validBitmap(l) ? l : null;
+        }
+        Bitmap l = globalWallpaperLight;
+        if (validBitmap(l)) return l;
+        Bitmap d = globalWallpaperDark;
+        return validBitmap(d) ? d : null;
+    }
+
     static boolean isGlobalStaticWallpaperActive() {
-        Bitmap bmp = globalWallpaper;
-        return Palette.BG_MODE_WALLPAPER.equals(globalBgMode) && bmp != null && !bmp.isRecycled();
+        return Palette.BG_MODE_WALLPAPER.equals(globalBgMode)
+                && (validBitmap(globalWallpaperLight) || validBitmap(globalWallpaperDark));
     }
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
@@ -212,9 +236,11 @@ public final class FlowRenderer {
     }
 
     void drawScene(Canvas canvas, float left, float top, float right, float bottom) {
-        Bitmap bmp = globalWallpaper;
-        if (Palette.BG_MODE_WALLPAPER.equals(globalBgMode) && bmp != null && !bmp.isRecycled()) {
-            drawWallpaperScene(canvas, bmp, left, top, right, bottom);
+        boolean darkBase = Palette.isDark(base);
+        Bitmap bmp = Palette.BG_MODE_WALLPAPER.equals(globalBgMode) ? activeWallpaperFor(darkBase) : null;
+        if (bmp != null) {
+            boolean dedicatedDark = darkBase && validBitmap(globalWallpaperDark);
+            drawWallpaperScene(canvas, bmp, darkBase, dedicatedDark, left, top, right, bottom);
             return;
         }
         paint.setColor(0xffffffff);
@@ -228,7 +254,8 @@ public final class FlowRenderer {
         }
     }
 
-    private void drawWallpaperScene(Canvas canvas, Bitmap bmp, float left, float top, float right, float bottom) {
+    private void drawWallpaperScene(Canvas canvas, Bitmap bmp, boolean darkBase, boolean dedicatedDark,
+                                    float left, float top, float right, float bottom) {
         if (cropBitmapRef != bmp || cropW != width || cropH != height) {
             cropBitmapRef = bmp;
             cropW = width;
@@ -247,8 +274,7 @@ public final class FlowRenderer {
             canvas.drawBitmap(bmp, cropMatrix, bitmapPaint);
             int veil = globalWallpaperVeil;
             if (veil > 0) {
-                boolean darkBase = Palette.isDark(base);
-                int effectiveVeil = darkBase ? Math.min(82, veil + 12) : veil;
+                int effectiveVeil = darkBase ? Math.min(82, veil + (dedicatedDark ? 4 : 12)) : veil;
                 int alpha = Math.round(255f * (effectiveVeil / 100f));
                 int veilRgb = darkBase ? 0x000a0c10 : 0x00ffffff;
                 paint.setShader(null);

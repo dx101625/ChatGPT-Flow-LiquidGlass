@@ -45,13 +45,15 @@ import android.widget.Toast;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Module settings, diagnostics, floating Liquid Glass bottom bar, and interactive optical sandbox. */
 public final class MainActivity extends Activity {
     private static final long TAB_DURATION = 320;
-    private static final int REQUEST_PICK_WALLPAPER = 0x4101;
-    private static final String VERSION = "2.0.1-1226";
+    private static final int REQUEST_PICK_WALLPAPER_LIGHT = 0x4101;
+    private static final int REQUEST_PICK_WALLPAPER_DARK = 0x4102;
+    private static final String VERSION = "2.1.0-1228";
     private static final AtomicBoolean RESTARTING = new AtomicBoolean();
     private static final List<String> CONTROL_IDS = Arrays.asList(
             "enabled", "speed", "strength", "glass_enabled", "glass_blur", "glass_tint",
@@ -66,18 +68,25 @@ public final class MainActivity extends Activity {
     private static WeakReference<MainActivity> activeSettings = new WeakReference<>(null);
 
     private SharedPreferences prefs;
+    private String lang = I18n.LANG_ZH;
     private ComposerOptics composerOptics;
     private final GravityTilt previewGravity = new GravityTilt();
-    private android.graphics.Bitmap previewWallpaper;
+    private android.graphics.Bitmap previewWallpaperLight;
+    private android.graphics.Bitmap previewWallpaperDark;
     private android.graphics.Bitmap brandIconBitmap;
     private boolean brandIconLoaded;
-    private long previewWallpaperVersion = -1L;
-    private int previewWallpaperBlur = -1;
-    private final AtomicBoolean previewWallpaperLoading = new AtomicBoolean();
+    private long previewWallpaperLightVersion = -1L;
+    private int previewWallpaperLightBlur = -1;
+    private long previewWallpaperDarkVersion = -1L;
+    private int previewWallpaperDarkBlur = -1;
+    private final AtomicBoolean previewWallpaperLightLoading = new AtomicBoolean();
+    private final AtomicBoolean previewWallpaperDarkLoading = new AtomicBoolean();
     private Preview preview;
     private WallpaperThumb wallpaperThumb;
     private int appearanceTab = 0;
     private boolean dark;
+    private boolean previewDark;
+    private boolean wallpaperEditDark;
     private int text, muted, background, surface, surfacePressed, subtle, accent, accentPressed, accentSoft, line, okColor, warnColor, dangerColor;
     private static final int BADGE_BLUE = 0xff3482ff;
     private static final int BADGE_GREEN = 0xff22c55e;
@@ -114,9 +123,12 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        previewDark = dark;
+        wallpaperEditDark = dark;
         int theme = getResources().getIdentifier(dark ? "Theme.Material.NoActionBar" : "Theme.Material.Light.NoActionBar", "style", "android");
         if (theme != 0) setTheme(theme);
         prefs = getSharedPreferences(SettingsProvider.PREFS, 0);
+        lang = I18n.resolve(prefs.getString(I18n.PREF_KEY, I18n.LANG_SYSTEM), Locale.getDefault());
         PreferenceMigration.importOnce(this, prefs);
         SettingsProvider.ensureClearDefaults(prefs);
         SettingsProvider.liquidGlassEnabled(prefs);
@@ -170,7 +182,7 @@ public final class MainActivity extends Activity {
         navLp.bottomMargin = dp(10);
         root.addView(liquidNav, navLp);
 
-        String[] titles = {"概览", "外观", "关于"}, icons = {"home", "sliders", "info"};
+        String[] titles = {t("nav_overview"), t("nav_appearance"), t("nav_about")}, icons = {"home", "sliders", "info"};
         for (int i = 0; i < 3; i++) {
             final int target = i;
             LinearLayout item = new LinearLayout(this);
@@ -199,6 +211,8 @@ public final class MainActivity extends Activity {
         if (saved != null) {
             initial = Palette.clamp(saved.getInt("page", 0), 0, 2);
             appearanceTab = Palette.clamp(saved.getInt("appearance_tab", 0), 0, 2);
+            previewDark = saved.getBoolean("preview_dark", dark);
+            wallpaperEditDark = saved.getBoolean("wallpaper_edit_dark", dark);
             int[] old = saved.getIntArray("offsets");
             if (old != null && old.length == 3) System.arraycopy(old, 0, offsets, 0, 3);
         }
@@ -317,9 +331,10 @@ public final class MainActivity extends Activity {
     }
 
     private void updateNavigation(boolean animate) {
+        String[] navTitles = {t("nav_overview"), t("nav_appearance"), t("nav_about")};
         for (int i = 0; i < 3; i++) {
             navItems[i].setSelected(i == page);
-            navItems[i].setContentDescription(new String[]{"概览", "外观", "关于"}[i] + (i == page ? "，当前页面" : ""));
+            navItems[i].setContentDescription(navTitles[i] + (i == page ? t("nav_current_suffix") : ""));
         }
         if (Build.VERSION.SDK_INT >= 33) {
             for (int i = 0; i < 3; i++) {
@@ -756,33 +771,58 @@ public final class MainActivity extends Activity {
         space(parent, 16);
     }
 
+    private String t(String key) {
+        return I18n.tr(lang, key);
+    }
+
+    private String tf(String key, Object... args) {
+        return I18n.fmt(lang, key, args);
+    }
+
     private void overview(LinearLayout parent) {
-        heading(parent, "流光背景", "让每一次对话，都有自己的色彩。", true);
+        heading(parent, t("overview_title"), t("slogan"), true);
 
         // Interactive Preview Sandbox: top segmented capsule + draggable simulated messages + bottom composer.
         FrameLayout hero = new FrameLayout(this);
         preview = new Preview();
-        preview.setContentDescription("交互式液态玻璃预览沙盒");
+        preview.setContentDescription(t("sandbox_cd"));
         hero.addView(preview, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout overlay = column();
         overlay.setPadding(dp(18), dp(16), dp(18), dp(18));
 
-        // Top simulated modern ChatGPT 1.2026 chrome (left menu + right voice circle, no obsolete Chat/Work switch)
+        // Top simulated modern ChatGPT 1.2026 chrome (left menu + center light/dark preview pill + right voice circle)
+        int pText = previewDark ? 0xffe8e8ea : 0xff000000;
+        int pMuted = previewDark ? 0xff989ba6 : 0xff6f7588;
         LinearLayout topChrome = row();
         topChrome.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout leftBtn = new FrameLayout(this);
-        Icon menuGlyph = new Icon("menu", text);
+        Icon menuGlyph = new Icon("menu", pText);
         leftBtn.addView(menuGlyph, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         preview.topLeftBtn = leftBtn;
         topChrome.addView(leftBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
         topChrome.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
 
+        LinearLayout themeTogglePill = row();
+        themeTogglePill.setGravity(Gravity.CENTER);
+        themeTogglePill.setPadding(dp(11), dp(7), dp(12), dp(7));
+        Icon themeToggleIcon = new Icon(previewDark ? "moon" : "sun", previewDark ? 0xfffbbf24 : 0xfff59e0b, 1.9f);
+        themeTogglePill.addView(themeToggleIcon, new LinearLayout.LayoutParams(dp(15), dp(15)));
+        TextView themeToggleText = label(previewDark ? t("sandbox_preview_dark") : t("sandbox_preview_light"), 12, pText, true);
+        LinearLayout.LayoutParams ttpLp = new LinearLayout.LayoutParams(-2, -2);
+        ttpLp.leftMargin = dp(6);
+        themeTogglePill.addView(themeToggleText, ttpLp);
+        themeTogglePill.setContentDescription(t("sandbox_preview_toggle_cd"));
+        preview.topThemeBtn = themeTogglePill;
+        topChrome.addView(themeTogglePill, new LinearLayout.LayoutParams(-2, dp(34)));
+
+        topChrome.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+
         FrameLayout rightBtn = new FrameLayout(this);
-        Icon voiceGlyph = new Icon("wave", text);
+        Icon voiceGlyph = new Icon("wave", pText);
         rightBtn.addView(voiceGlyph, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-        rightBtn.setContentDescription("体验 AI 思考呼吸光边");
+        rightBtn.setContentDescription(t("sandbox_ai_rim_cd"));
         rightBtn.setOnClickListener(v -> {
             if (preview != null) preview.triggerAiRimDemo();
         });
@@ -797,9 +837,9 @@ public final class MainActivity extends Activity {
         composer.setGravity(Gravity.CENTER_VERTICAL);
         composer.setPadding(dp(14), dp(11), dp(14), dp(11));
         preview.composer = composer;
-        Icon plus = new Icon("plus", text);
+        Icon plus = new Icon("plus", pText);
         composer.addView(plus, new LinearLayout.LayoutParams(dp(18), dp(18)));
-        TextView prompt = label("询问 ChatGPT", 13, dark ? 0xffd0d4e0 : 0xff6f7588, false);
+        TextView prompt = label(t("sandbox_prompt"), 13, previewDark ? 0xffd0d4e0 : 0xff6f7588, false);
         LinearLayout.LayoutParams promptLp = new LinearLayout.LayoutParams(0, -2, 1);
         promptLp.leftMargin = dp(12);
         prompt.setOnClickListener(v -> {
@@ -808,7 +848,7 @@ public final class MainActivity extends Activity {
         preview.composerPrompt = prompt;
         composer.addView(prompt, promptLp);
         Icon wave = new Icon("wave", accent);
-        wave.setContentDescription("体验 AI 思考呼吸光边");
+        wave.setContentDescription(t("sandbox_ai_rim_cd"));
         wave.setOnClickListener(v -> {
             if (preview != null) preview.triggerAiRimDemo();
         });
@@ -825,13 +865,30 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             final int tabIdx = i;
             FrameLayout slot = new FrameLayout(this);
-            Icon ic = new Icon(dockIcons[i], i == 0 ? text : muted);
+            Icon ic = new Icon(dockIcons[i], i == 0 ? pText : pMuted);
             dockIconViews[i] = ic;
             slot.addView(ic, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
             slot.setOnClickListener(v -> preview.selectDockTab(tabIdx, dockIconViews));
             mockDock.addView(slot, new LinearLayout.LayoutParams(0, dp(34), 1));
         }
         preview.mockDockView = mockDock;
+        themeTogglePill.setOnClickListener(v -> {
+            vibrateTactile(v, false);
+            previewDark = !previewDark;
+            int nextText = previewDark ? 0xffe8e8ea : 0xff000000;
+            int nextMuted = previewDark ? 0xff989ba6 : 0xff6f7588;
+            menuGlyph.color(nextText);
+            voiceGlyph.color(nextText);
+            plus.color(nextText);
+            prompt.setTextColor(previewDark ? 0xffd0d4e0 : 0xff6f7588);
+            themeToggleText.setText(previewDark ? t("sandbox_preview_dark") : t("sandbox_preview_light"));
+            themeToggleText.setTextColor(nextText);
+            themeToggleIcon.setKind(previewDark ? "moon" : "sun", previewDark ? 0xfffbbf24 : 0xfff59e0b);
+            for (int i = 0; i < dockIconViews.length; i++) {
+                dockIconViews[i].color(i == preview.selectedTab ? nextText : nextMuted);
+            }
+            preview.invalidate();
+        });
         overlay.addView(mockDock, new LinearLayout.LayoutParams(-1, dp(44)));
 
         hero.addView(overlay, new FrameLayout.LayoutParams(-1, -2));
@@ -840,47 +897,53 @@ public final class MainActivity extends Activity {
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         parent.addView(hero, new LinearLayout.LayoutParams(-1, Math.max(dp(304), overlay.getMeasuredHeight())));
         space(parent, 8);
-        TextView sandboxTip = label("上下拖动体验折射 · 点输入框试能量光标/粒子 · 点声波试呼吸光边", 11, muted, false);
+        TextView sandboxTip = label(t("sandbox_tip"), 11, muted, false);
         sandboxTip.setGravity(Gravity.CENTER);
         parent.addView(sandboxTip, new LinearLayout.LayoutParams(-1, -2));
         space(parent, 12);
 
         LinearLayout master = card(parent);
-        toggle(master, "flow", BADGE_BLUE, "启用流光背景", "关闭后使用原生纯白／深色背景，液态玻璃仍独立生效", "enabled", true);
+        toggle(master, "flow", BADGE_BLUE, t("master_title"), t("master_sub_default"), "enabled", true);
         space(parent, 12);
 
-        restartButton = actionWithIcon(parent, "refresh", "重启 ChatGPT", this::restartChatGPT);
+        restartButton = actionWithIcon(parent, "refresh", t("restart_btn"), this::restartChatGPT);
         updateRestartButton();
         space(parent, 8);
-        TextView hint = label("有 Root 时自动强行停止并重开；无 Root 时自动跳转系统应用详情页辅助停止。", 11, muted, false);
+        TextView hint = label(t("restart_hint"), 11, muted, false);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(dp(8), 0, dp(8), 0);
         parent.addView(hint);
 
-        section(parent, "运行诊断", "智能版本校验与自动兼容");
+        section(parent, t("diag_section"), t("diag_section_sub"));
         LinearLayout diag = card(parent);
-        hookStatusValue = statusRow(diag, "lsposed", BADGE_BLUE, "注入状态", "检测中…");
+        hookStatusValue = statusRow(diag, "lsposed", BADGE_BLUE, t("diag_hook_label"), t("diag_checking"));
         dividerInset(diag);
-        versionStatusValue = statusRow(diag, "chatgpt", BADGE_OPENAI, "版本兼容", "检测中…");
+        versionStatusValue = statusRow(diag, "chatgpt", BADGE_OPENAI, t("diag_version_label"), t("diag_checking"));
+        dividerInset(diag);
+        actionLinkRow(diag, "export_clip", BADGE_SLATE, t("diag_copy_title"), t("diag_copy_sub"),
+                this::copyDiagnosticsToClipboard);
         refreshDiagnostics();
 
-        section(parent, "当前配置速览", "点击直达调节");
+        section(parent, t("stats_section"), t("stats_section_sub"));
         String bgModeNow = Palette.normalizeBgMode(prefs.getString(Palette.BG_MODE_KEY, Palette.BG_MODE_FLOW));
+        boolean hasLightNow = WallpaperStore.hasWallpaper(this, false);
+        boolean hasDarkNow = WallpaperStore.hasWallpaper(this, true);
         String bgText = Palette.BG_MODE_WALLPAPER.equals(bgModeNow)
-                ? (WallpaperStore.hasWallpaper(this) ? "静态壁纸" : "待选壁纸")
-                : (Palette.BG_MODE_MATERIAL_YOU.equals(bgModeNow) ? "动态取色"
-                        : Palette.themeLabel(prefs.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA)));
+                ? (hasLightNow && hasDarkNow ? t("stat_bg_dual_wallpaper")
+                        : ((hasLightNow || hasDarkNow) ? t("stat_bg_wallpaper") : t("stat_bg_wallpaper_empty")))
+                : (Palette.BG_MODE_MATERIAL_YOU.equals(bgModeNow) ? t("stat_bg_material_you")
+                        : I18n.themeName(lang, prefs.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA)));
         String bgIcon = Palette.BG_MODE_WALLPAPER.equals(bgModeNow) ? "image"
                 : (Palette.BG_MODE_MATERIAL_YOU.equals(bgModeNow) ? "droplet" : "palette");
         int bgColor = Palette.BG_MODE_WALLPAPER.equals(bgModeNow) ? BADGE_PINK
                 : (Palette.BG_MODE_MATERIAL_YOU.equals(bgModeNow) ? BADGE_CYAN : BADGE_PURPLE);
         LinearLayout stats = row();
-        stat(stats, "背景风格", bgText, bgIcon, bgColor, true, () -> openAppearanceTab(0));
+        stat(stats, t("stat_bg_style"), bgText, bgIcon, bgColor, true, () -> openAppearanceTab(0));
         stats.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
-        stat(stats, "面板透明", prefs.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY) + "%",
+        stat(stats, t("stat_transparency"), prefs.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY) + "%",
                 "opacity", BADGE_BLUE, false, () -> openAppearanceTab(1));
         stats.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
-        stat(stats, "彩虹色散", prefs.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION) + "%",
+        stat(stats, t("stat_dispersion"), prefs.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION) + "%",
                 "rainbow", BADGE_AMBER, false, () -> openAppearanceTab(1));
         parent.addView(stats);
     }
@@ -922,9 +985,9 @@ public final class MainActivity extends Activity {
         }
 
         if (installedCode < 0) {
-            versionStatusValue.setText("未安装 ChatGPT");
+            versionStatusValue.setText(t("diag_not_installed"));
             versionStatusValue.setTextColor(warnColor);
-            hookStatusValue.setText("等待安装目标应用");
+            hookStatusValue.setText(t("diag_wait_install"));
             hookStatusValue.setTextColor(muted);
             return;
         }
@@ -938,49 +1001,49 @@ public final class MainActivity extends Activity {
         boolean activeHandshake = hookTime > 0 && hookBuild == installedCode;
 
         if (supported) {
-            versionStatusValue.setText(installedName + " (" + installedCode + ") · 已验证完整适配");
+            versionStatusValue.setText(tf("diag_ver_exact", installedName, installedCode));
             versionStatusValue.setTextColor(okColor);
         } else if (activeHandshake && "isomorphic".equals(compatMode) && matchedBuild > 0) {
-            versionStatusValue.setText(installedName + " (" + installedCode + ") · 符号一致自动放行");
+            versionStatusValue.setText(tf("diag_ver_iso", installedName, installedCode));
             versionStatusValue.setTextColor(okColor);
         } else if (activeHandshake && "auto".equals(compatMode)) {
-            versionStatusValue.setText(installedName + " (" + installedCode + ") · 自动兼容兜底");
+            versionStatusValue.setText(tf("diag_ver_auto", installedName, installedCode));
             versionStatusValue.setTextColor(accent);
         } else {
-            versionStatusValue.setText(installedName + " (" + installedCode + ") · 未收录（将自动兼容）");
+            versionStatusValue.setText(tf("diag_ver_unlisted", installedName, installedCode));
             versionStatusValue.setTextColor(warnColor);
         }
 
         if (activeHandshake) {
             if ("auto".equals(compatMode)) {
-                hookStatusValue.setText("已激活 · 自动兼容模式（待完整适配）");
+                hookStatusValue.setText(t("diag_hook_auto"));
                 hookStatusValue.setTextColor(accent);
             } else if ("isomorphic".equals(compatMode)) {
-                hookStatusValue.setText("已激活 · 复用 " + matchedBuild + " 映射");
+                hookStatusValue.setText(tf("diag_hook_iso", matchedBuild));
                 hookStatusValue.setTextColor(okColor);
             } else {
-                hookStatusValue.setText("已激活 · 握手正常");
+                hookStatusValue.setText(t("diag_hook_exact"));
                 hookStatusValue.setTextColor(okColor);
             }
         } else {
-            hookStatusValue.setText("待连接（重启 ChatGPT 后刷新）");
+            hookStatusValue.setText(t("diag_hook_wait"));
             hookStatusValue.setTextColor(muted);
         }
     }
 
     private void appearance(LinearLayout parent) {
-        heading(parent, "外观", "背景风格、液态玻璃光学与高级偏好。", false);
+        heading(parent, t("appearance_title"), t("appearance_subtitle"), false);
 
         // Miuix Segmented Control sub-navigation rail
         LinearLayout subRail = row();
         subRail.setGravity(Gravity.CENTER_VERTICAL);
         subRail.setPadding(dp(4), dp(4), dp(4), dp(4));
         subRail.setBackground(round(dark ? 0xff1c1c1e : 0xffebebef, 14));
-        appearanceTabPill(subRail, "palette", "背景", 0);
+        appearanceTabPill(subRail, "palette", t("tab_background"), 0);
         subRail.addView(new View(this), new LinearLayout.LayoutParams(dp(4), 1));
-        appearanceTabPill(subRail, "glass", "玻璃", 1);
+        appearanceTabPill(subRail, "glass", t("tab_glass"), 1);
         subRail.addView(new View(this), new LinearLayout.LayoutParams(dp(4), 1));
-        appearanceTabPill(subRail, "bolt", "高级", 2);
+        appearanceTabPill(subRail, "bolt", t("tab_advanced"), 2);
         parent.addView(subRail, new LinearLayout.LayoutParams(-1, -2));
         space(parent, 16);
 
@@ -1020,20 +1083,24 @@ public final class MainActivity extends Activity {
     private void appearanceBackgroundTab(LinearLayout parent) {
         String bgMode = Palette.normalizeBgMode(prefs.getString(Palette.BG_MODE_KEY, Palette.BG_MODE_FLOW));
         String flowTheme = Palette.normalizeTheme(prefs.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA));
-        boolean hasWall = WallpaperStore.hasWallpaper(this);
+        boolean hasLightWall = WallpaperStore.hasWallpaper(this, false);
+        boolean hasDarkWall = WallpaperStore.hasWallpaper(this, true);
+        boolean hasSlotWall = wallpaperEditDark ? hasDarkWall : hasLightWall;
+        boolean hasOtherWall = wallpaperEditDark ? hasLightWall : hasDarkWall;
+        boolean hasAnyWall = hasLightWall || hasDarkWall;
 
-        sectionLabel(parent, "背景模式", "palette");
+        sectionLabel(parent, t("bg_mode_section"), "palette");
         LinearLayout modeRow = row();
-        modePill(modeRow, "palette", BADGE_PURPLE, "精选流光", Palette.BG_MODE_FLOW.equals(bgMode), () -> selectBgMode(Palette.BG_MODE_FLOW));
+        modePill(modeRow, "palette", BADGE_PURPLE, t("mode_flow"), Palette.BG_MODE_FLOW.equals(bgMode), () -> selectBgMode(Palette.BG_MODE_FLOW));
         modeRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
-        modePill(modeRow, "droplet", BADGE_CYAN, "Material You", Palette.BG_MODE_MATERIAL_YOU.equals(bgMode), () -> selectBgMode(Palette.BG_MODE_MATERIAL_YOU));
+        modePill(modeRow, "droplet", BADGE_CYAN, t("mode_material_you"), Palette.BG_MODE_MATERIAL_YOU.equals(bgMode), () -> selectBgMode(Palette.BG_MODE_MATERIAL_YOU));
         modeRow.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
-        modePill(modeRow, "image", BADGE_PINK, "自定义壁纸", Palette.BG_MODE_WALLPAPER.equals(bgMode), () -> selectBgMode(Palette.BG_MODE_WALLPAPER));
+        modePill(modeRow, "image", BADGE_PINK, t("mode_wallpaper"), Palette.BG_MODE_WALLPAPER.equals(bgMode), () -> selectBgMode(Palette.BG_MODE_WALLPAPER));
         parent.addView(modeRow);
         space(parent, 16);
 
         if (Palette.BG_MODE_FLOW.equals(bgMode)) {
-            sectionLabel(parent, "流光配色方案（深浅双主题自适应）", "spark");
+            sectionLabel(parent, t("flow_palette_section"), "spark");
             LinearLayout themeGrid = column();
             for (int r = 0; r < 2; r++) {
                 LinearLayout tr = row();
@@ -1041,7 +1108,7 @@ public final class MainActivity extends Activity {
                     int idx = r * 3 + c;
                     if (c > 0) tr.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
                     String tid = Palette.THEME_IDS[idx];
-                    themeSwatchCard(tr, tid, Palette.themeLabel(tid), tid.equals(flowTheme));
+                    themeSwatchCard(tr, tid, I18n.themeName(lang, tid), tid.equals(flowTheme));
                 }
                 themeGrid.addView(tr);
                 if (r == 0) space(themeGrid, 8);
@@ -1049,15 +1116,15 @@ public final class MainActivity extends Activity {
             parent.addView(themeGrid);
             space(parent, 18);
 
-            sectionLabel(parent, "动态流光调节", "flow");
+            sectionLabel(parent, t("flow_motion_section"), "flow");
             LinearLayout flow = card(parent);
-            slider(flow, "speed", BADGE_BLUE, "流动速度", "speed", 55, 1, 100, "");
-            description(flow, "调节流光移动节奏，数值越大变化越快。");
+            slider(flow, "speed", BADGE_BLUE, t("slider_speed"), "speed", 55, 1, 100, "");
+            description(flow, t("slider_speed_desc"));
             divider(flow);
-            slider(flow, "droplet", BADGE_PINK, "色彩强度", "strength", 70, 0, 100, "%");
-            description(flow, "设为 0% 可呈现极简原生纯色背景 + 液态玻璃。");
+            slider(flow, "droplet", BADGE_PINK, t("slider_strength"), "strength", 70, 0, 100, "%");
+            description(flow, t("slider_strength_desc"));
         } else if (Palette.BG_MODE_MATERIAL_YOU.equals(bgMode)) {
-            sectionLabel(parent, "系统动态取色", "droplet");
+            sectionLabel(parent, t("my_section"), "droplet");
             LinearLayout myCard = card(parent);
             LinearLayout myHead = row();
             myHead.setGravity(Gravity.CENTER_VERTICAL);
@@ -1067,12 +1134,10 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(0, -2, 1);
             mcLp.leftMargin = dp(12);
             mcLp.rightMargin = dp(8);
-            myCopy.addView(label("Android 12+ 动态色板", 14, text, true));
+            myCopy.addView(label(t("my_title"), 14, text, true));
             space(myCopy, 4);
             int[] sysAccents = Palette.readSystemAccents(this);
-            myCopy.addView(label(sysAccents != null
-                    ? "已同步系统壁纸主色，深浅色自动保底文字对比度"
-                    : "当前系统不支持动态取色，自动回退极光蓝粉", 11, muted, false));
+            myCopy.addView(label(sysAccents != null ? t("my_desc_ok") : t("my_desc_fallback"), 11, muted, false));
             myHead.addView(myCopy, mcLp);
             if (sysAccents != null) {
                 LinearLayout dots = row();
@@ -1090,51 +1155,68 @@ public final class MainActivity extends Activity {
             }
             myCard.addView(myHead);
             divider(myCard);
-            slider(myCard, "speed", BADGE_BLUE, "流动速度", "speed", 55, 1, 100, "");
+            slider(myCard, "speed", BADGE_BLUE, t("slider_speed"), "speed", 55, 1, 100, "");
             divider(myCard);
-            slider(myCard, "droplet", BADGE_PINK, "色彩强度", "strength", 70, 0, 100, "%");
+            slider(myCard, "droplet", BADGE_PINK, t("slider_strength"), "strength", 70, 0, 100, "%");
         } else {
-            sectionLabel(parent, "静态壁纸设置（0fps 零耗电）", "image");
+            sectionLabel(parent, t("wall_section"), "image");
             LinearLayout wallCard = card(parent);
             LinearLayout wallHead = column();
-            wallHead.setPadding(dp(18), dp(18), dp(18), dp(14));
-            if (hasWall) {
+            wallHead.setPadding(dp(18), dp(16), dp(18), dp(14));
+
+            // Light / Dark dual wallpaper slot selector
+            LinearLayout slotRail = row();
+            slotRail.setGravity(Gravity.CENTER_VERTICAL);
+            slotRail.setPadding(dp(4), dp(4), dp(4), dp(4));
+            slotRail.setBackground(round(dark ? 0xff2c2c2e : 0xffefeff4, 12));
+            wallpaperSlotPill(slotRail, "sun", t("wall_slot_light"), !wallpaperEditDark, false);
+            slotRail.addView(new View(this), new LinearLayout.LayoutParams(dp(4), 1));
+            wallpaperSlotPill(slotRail, "moon", t("wall_slot_dark"), wallpaperEditDark, true);
+            wallHead.addView(slotRail, new LinearLayout.LayoutParams(-1, -2));
+            space(wallHead, 12);
+
+            if (hasAnyWall) {
                 wallpaperThumb = new WallpaperThumb();
                 wallHead.addView(wallpaperThumb, new LinearLayout.LayoutParams(-1, dp(124)));
                 space(wallHead, 12);
             }
             LinearLayout wallInfo = row();
             wallInfo.setGravity(Gravity.CENTER_VERTICAL);
-            wallInfo.addView(colorBadge("image", BADGE_PINK, 36, 10), new LinearLayout.LayoutParams(dp(36), dp(36)));
+            wallInfo.addView(colorBadge(wallpaperEditDark ? "moon" : "sun",
+                    wallpaperEditDark ? BADGE_PURPLE : BADGE_PINK, 36, 10),
+                    new LinearLayout.LayoutParams(dp(36), dp(36)));
             LinearLayout wallCopy = column();
             LinearLayout.LayoutParams wcLp = new LinearLayout.LayoutParams(0, -2, 1);
             wcLp.leftMargin = dp(12);
-            wallCopy.addView(label(hasWall ? "自定义壁纸已启用" : "纯静态自定义壁纸", 14, text, true));
+            String wallTitle = hasSlotWall ? t("wall_title_on")
+                    : (hasOtherWall ? t("wall_title_reusing") : t("wall_title_off"));
+            String wallDesc = hasSlotWall ? t("wall_desc_on")
+                    : (hasOtherWall ? t("wall_desc_reusing") : t("wall_desc_off"));
+            int wallDescColor = hasSlotWall ? okColor : (hasOtherWall ? accent : muted);
+            wallCopy.addView(label(wallTitle, 14, text, true));
             space(wallCopy, 3);
-            wallCopy.addView(label(hasWall
-                    ? "零存储权限 · 自动暂停流光动画，所有玻璃实时折射此图"
-                    : "无需存储权限，点击下方从系统相册挑选图片", 11, hasWall ? okColor : muted, false));
+            wallCopy.addView(label(wallDesc, 11, wallDescColor, false));
             wallInfo.addView(wallCopy, wcLp);
             wallHead.addView(wallInfo);
             space(wallHead, 14);
             LinearLayout wallActions = row();
-            wallActions.addView(iconButton("image", hasWall ? "更换壁纸" : "选择壁纸图片",
-                    0xffffffff, accent, accentPressed, this::launchWallpaperPicker),
+            wallActions.addView(iconButton("image", hasSlotWall ? t("wall_btn_replace") : t("wall_btn_pick"),
+                    0xffffffff, accent, accentPressed, () -> launchWallpaperPicker(wallpaperEditDark)),
                     new LinearLayout.LayoutParams(0, -2, 1));
-            if (hasWall) {
+            if (hasSlotWall) {
                 wallActions.addView(new View(this), new LinearLayout.LayoutParams(dp(10), 1));
-                wallActions.addView(iconButton("trash", "清除壁纸",
-                        0xffffffff, dangerColor, 0xffc82333, this::clearCustomWallpaper),
+                wallActions.addView(iconButton("trash", t("wall_btn_clear"),
+                        0xffffffff, dangerColor, 0xffc82333, () -> clearCustomWallpaper(wallpaperEditDark)),
                         new LinearLayout.LayoutParams(0, -2, 1));
             }
             wallHead.addView(wallActions);
             wallCard.addView(wallHead);
             divider(wallCard);
-            slider(wallCard, "blur", BADGE_CYAN, "壁纸柔焦模糊", Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR, 0, 25, " dp");
-            description(wallCard, "松手后一次性后台预模糊缓存，绘制期零高斯模糊开销。");
+            slider(wallCard, "blur", BADGE_CYAN, t("wall_blur"), Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR, 0, 25, " dp");
+            description(wallCard, t("wall_blur_desc"));
             divider(wallCard);
-            slider(wallCard, "contrast", BADGE_SLATE, "阅读遮罩浓度", Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL, 0, 70, "%");
-            description(wallCard, "浅色叠加柔白纱、深色自动柔和加重黑纱，保护暗黑文字清晰度。");
+            slider(wallCard, "contrast", BADGE_SLATE, t("wall_veil"), Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL, 0, 70, "%");
+            description(wallCard, t("wall_veil_desc"));
         }
     }
 
@@ -1143,134 +1225,248 @@ public final class MainActivity extends Activity {
                 && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true);
 
         if (Build.VERSION.SDK_INT >= 33 && liquidOn) {
-            sectionLabel(parent, "一键光学预设", "spark");
+            sectionLabel(parent, t("preset_section"), "spark");
             int curT = prefs.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY);
             int curR = prefs.getInt(ComposerOptics.REFRACTION_KEY, ComposerOptics.DEFAULT_REFRACTION);
             int curD = prefs.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION);
             LinearLayout presetGrid = column();
             LinearLayout row1 = row();
-            presetChip(row1, "diamond", BADGE_BLUE, "苹果标准", "96% 透明 · 标准棱镜",
+            presetChip(row1, "diamond", BADGE_BLUE, t("preset_apple"), t("preset_apple_sub"),
                     curT == 96 && curR == 78 && curD == 68,
-                    () -> applyOpticalPreset(96, 78, 68, 76, "已应用「苹果标准」预设"));
+                    () -> applyOpticalPreset(96, 78, 68, 76, tf("toast_preset_applied", t("preset_apple"))));
             row1.addView(new View(this), new LinearLayout.LayoutParams(dp(10), 1));
-            presetChip(row1, "crystal", BADGE_CYAN, "纯净无色散", "98% 透明 · 0% 彩虹边",
+            presetChip(row1, "crystal", BADGE_CYAN, t("preset_crystal"), t("preset_crystal_sub"),
                     curT == 98 && curR == 74 && curD == 0,
-                    () -> applyOpticalPreset(98, 74, 0, 68, "已应用「纯净无色散」预设"));
+                    () -> applyOpticalPreset(98, 74, 0, 68, tf("toast_preset_applied", t("preset_crystal"))));
             presetGrid.addView(row1);
             space(presetGrid, 10);
             LinearLayout row2 = row();
-            presetChip(row2, "prism", BADGE_PURPLE, "高折光棱镜", "强凸透镜 · 绚丽色散",
+            presetChip(row2, "prism", BADGE_PURPLE, t("preset_prism"), t("preset_prism_sub"),
                     curT == 96 && curR == 96 && curD == 95,
-                    () -> applyOpticalPreset(96, 96, 95, 92, "已应用「高折光棱镜」预设"));
+                    () -> applyOpticalPreset(96, 96, 95, 92, tf("toast_preset_applied", t("preset_prism"))));
             row2.addView(new View(this), new LinearLayout.LayoutParams(dp(10), 1));
-            presetChip(row2, "mist", BADGE_AMBER, "微透柔光", "72% 透明 · 柔和衬字",
+            presetChip(row2, "mist", BADGE_AMBER, t("preset_mist"), t("preset_mist_sub"),
                     curT == 72 && curR == 58 && curD == 32,
-                    () -> applyOpticalPreset(72, 58, 32, 70, "已应用「微透柔光」预设"));
+                    () -> applyOpticalPreset(72, 58, 32, 70, tf("toast_preset_applied", t("preset_mist"))));
             presetGrid.addView(row2);
             parent.addView(presetGrid);
             space(parent, 20);
 
-            sectionLabel(parent, "对话区玻璃与输入动效", "bubble");
+            sectionLabel(parent, t("chat_fx_section"), "bubble");
             LinearLayout chatEffects = card(parent);
-            toggle(chatEffects, "bubble", BADGE_PURPLE, "用户消息气泡液态玻璃",
-                    "纯背景液态玻璃，保留原色气泡质感且 120Hz 滑动流畅",
+            toggle(chatEffects, "bubble", BADGE_PURPLE, t("fx_bubble_title"),
+                    t("fx_bubble_desc"),
                     SettingsProvider.BUBBLE_GLASS_KEY, true);
             dividerInset(chatEffects);
-            toggle(chatEffects, "code", BADGE_CYAN, "Markdown 代码块液态玻璃",
-                    "柔和通透玻璃容器，兼顾流光/壁纸透感与代码语法清晰度",
+            toggle(chatEffects, "code", BADGE_CYAN, t("fx_code_title"),
+                    t("fx_code_desc"),
                     SettingsProvider.CODE_BLOCK_GLASS_KEY, true);
             dividerInset(chatEffects);
-            toggle(chatEffects, "ai_rim", BADGE_AMBER, "AI 生成时输入框呼吸光边",
-                    "仅在思考或流式回复时泛起彩光呼吸边，结束后回归 0fps",
+            toggle(chatEffects, "ai_rim", BADGE_AMBER, t("fx_ai_rim_title"),
+                    t("fx_ai_rim_desc"),
                     SettingsProvider.AI_THINKING_RIM_KEY, true);
             dividerInset(chatEffects);
-            toggle(chatEffects, "spark", BADGE_BLUE, "输入框能量动效",
-                    "果冻文字、删除粒子与清透亮蓝能量光标，静止后自动归 0fps",
+            toggle(chatEffects, "spark", BADGE_BLUE, t("fx_typing_title"),
+                    t("fx_typing_desc"),
                     SettingsProvider.TYPING_EFFECTS_KEY, true);
             space(parent, 16);
 
-            sectionLabel(parent, "核心光学微调", "lens");
+            sectionLabel(parent, t("optics_section"), "lens");
             LinearLayout optics = card(parent);
-            slider(optics, "opacity", BADGE_BLUE, "面板与输入框透明度", ComposerOptics.TRANSPARENCY_KEY,
+            slider(optics, "opacity", BADGE_BLUE, t("optics_opacity"), ComposerOptics.TRANSPARENCY_KEY,
                     ComposerOptics.DEFAULT_TRANSPARENCY, 0, 100, "%");
-            description(optics, "90% 起输入框完全零雾化，清透呈现底层画面。");
+            description(optics, t("optics_opacity_desc"));
             divider(optics);
-            slider(optics, "lens", BADGE_CYAN, "全局边缘折射强度", ComposerOptics.REFRACTION_KEY,
+            slider(optics, "lens", BADGE_CYAN, t("optics_refraction"), ComposerOptics.REFRACTION_KEY,
                     ComposerOptics.DEFAULT_REFRACTION, 0, 100, "%");
-            description(optics, "控制输入框、按钮、底栏与弹窗边缘凸透镜弯曲幅度。");
+            description(optics, t("optics_refraction_desc"));
             divider(optics);
-            slider(optics, "rainbow", BADGE_PURPLE, "彩虹光谱色散强度", ComposerOptics.DISPERSION_KEY,
+            slider(optics, "rainbow", BADGE_PURPLE, t("optics_dispersion"), ComposerOptics.DISPERSION_KEY,
                     ComposerOptics.DEFAULT_DISPERSION, 0, 100, "%");
-            description(optics, "七波段棱镜色散；设为 0% 获得纯净无彩虹水晶。");
+            description(optics, t("optics_dispersion_desc"));
         } else if (Build.VERSION.SDK_INT >= 33) {
-            sectionLabel(parent, "液态玻璃状态", "glass");
+            sectionLabel(parent, t("glass_off_section"), "glass");
             LinearLayout notice = card(parent);
-            toggle(notice, "glass", BADGE_BLUE, "启用液态玻璃引擎",
-                    "当前已关闭；开启后即可使用实时折射、光学预设与对话区玻璃",
+            toggle(notice, "glass", BADGE_BLUE, t("glass_off_title"),
+                    t("glass_off_desc"),
                     SettingsProvider.LIQUID_GLASS_PREF, true);
         } else {
-            sectionLabel(parent, "Android 12L 磨砂兼容", "shade");
+            sectionLabel(parent, t("legacy_section"), "shade");
             LinearLayout legacy = card(parent);
-            toggle(legacy, "shade", BADGE_SLATE, "高斯磨砂材质", "为侧栏与弹窗提供磨砂模糊效果", "glass_enabled", true);
+            toggle(legacy, "shade", BADGE_SLATE, t("legacy_frost"), t("legacy_frost_desc"), "glass_enabled", true);
             divider(legacy);
-            slider(legacy, "blur", BADGE_CYAN, "磨砂模糊半径", "glass_blur", 22, 0, 60, " dp");
+            slider(legacy, "blur", BADGE_CYAN, t("legacy_blur"), "glass_blur", 22, 0, 60, " dp");
             divider(legacy);
-            slider(legacy, "contrast", BADGE_BLUE, "磨砂底色浓度", "glass_tint", 38, 0, 100, "%");
+            slider(legacy, "contrast", BADGE_BLUE, t("legacy_tint"), "glass_tint", 38, 0, 100, "%");
         }
     }
 
     private void appearanceAdvancedTab(LinearLayout parent) {
-        sectionLabel(parent, "性能与总开关", "bolt");
+        sectionLabel(parent, t("adv_perf_section"), "bolt");
         LinearLayout perf = card(parent);
-        toggle(perf, "bolt", BADGE_GREEN, "动态节能模式",
-                "静止 0fps 休眠、GPU 静态缓存与按需刷新；关闭则保持流光持续流动",
+        toggle(perf, "bolt", BADGE_GREEN, t("adv_power_title"),
+                t("adv_power_desc"),
                 FlowModule.PERFORMANCE_MODE_KEY, true);
         if (Build.VERSION.SDK_INT >= 33) {
             dividerInset(perf);
-            toggle(perf, "glass", BADGE_BLUE, "液态玻璃总开关",
-                    "关闭后仅保留背景效果，按钮与输入框恢复 ChatGPT 原生材质",
+            toggle(perf, "glass", BADGE_BLUE, t("adv_liquid_title"),
+                    t("adv_liquid_desc"),
                     SettingsProvider.LIQUID_GLASS_PREF, true);
         }
         space(parent, 16);
 
-        sectionLabel(parent, "配置管理", "export_clip");
+        sectionLabel(parent, t("adv_lang_section"), "globe");
+        LinearLayout langCard = card(parent);
+        String currentPref = I18n.normalizePreference(prefs.getString(I18n.PREF_KEY, I18n.LANG_SYSTEM));
+        String currentLangLabel = I18n.languageOptionLabel(lang, currentPref);
+        actionLinkRow(langCard, "globe", BADGE_CYAN, t("adv_lang_title"),
+                currentLangLabel + " · " + t("adv_lang_desc"), this::showLanguagePickerDialog);
+        space(parent, 16);
+
+        sectionLabel(parent, t("adv_backup_section"), "export_clip");
         LinearLayout backupCard = card(parent);
         LinearLayout backupBody = column();
         backupBody.setPadding(dp(16), dp(16), dp(16), dp(16));
         LinearLayout backupRow = row();
-        backupRow.addView(iconButton("export_clip", "导出配置",
+        backupRow.addView(iconButton("export_clip", t("btn_export"),
                 0xffffffff, accent, accentPressed, this::exportConfigToClipboard),
                 new LinearLayout.LayoutParams(0, -2, 1));
         backupRow.addView(new View(this), new LinearLayout.LayoutParams(dp(10), 1));
-        backupRow.addView(iconButton("import_clip", "导入配置",
+        backupRow.addView(iconButton("import_clip", t("btn_import"),
                 text, subtle, surfacePressed, this::importConfigFromClipboard),
                 new LinearLayout.LayoutParams(0, -2, 1));
         backupBody.addView(backupRow);
         space(backupBody, 10);
-        backupBody.addView(iconButton("refresh", "恢复默认设置",
+        backupBody.addView(iconButton("refresh", t("btn_reset"),
                 dangerColor, subtle, surfacePressed, this::confirmResetDefaults),
                 new LinearLayout.LayoutParams(-1, -2));
         space(backupBody, 10);
-        backupBody.addView(label("通过系统剪贴板导出/导入 JSON 参数，无需任何存储权限。", 11, muted, false));
+        backupBody.addView(label(t("backup_hint"), 11, muted, false));
         backupCard.addView(backupBody);
+    }
+
+    private void showLanguagePickerDialog() {
+        String currentPref = I18n.normalizePreference(prefs.getString(I18n.PREF_KEY, I18n.LANG_SYSTEM));
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setCanceledOnTouchOutside(true);
+
+        FrameLayout wrapper = new FrameLayout(this);
+        wrapper.setPadding(dp(12), dp(12), dp(12), dp(16));
+
+        LinearLayout sheet = column();
+        sheet.setPadding(dp(22), dp(22), dp(22), dp(20));
+        sheet.setBackground(round(dark ? 0xff222225 : 0xffffffff, 28));
+
+        TextView titleView = label(t("lang_dialog_title"), 19, text, true);
+        titleView.setGravity(Gravity.CENTER);
+        sheet.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
+        space(sheet, 16);
+
+        LinearLayout listBox = column();
+        listBox.setBackground(round(dark ? 0xff2c2c2e : 0xfff5f6fa, 18));
+        for (int i = 0; i < I18n.LANGUAGE_OPTIONS.length; i++) {
+            final String code = I18n.LANGUAGE_OPTIONS[i];
+            boolean selected = code.equals(currentPref);
+            if (i > 0) dividerInset(listBox);
+            LinearLayout optRow = row();
+            optRow.setGravity(Gravity.CENTER_VERTICAL);
+            optRow.setPadding(dp(16), dp(15), dp(16), dp(15));
+            optRow.setBackground(buttonBackground(0x00000000, surfacePressed, 14));
+            TextView optLabel = label(I18n.languageOptionLabel(lang, code), 15, selected ? accent : text, selected);
+            optRow.addView(optLabel, new LinearLayout.LayoutParams(0, -2, 1));
+            if (selected) {
+                TextView check = label("✓", 16, accent, true);
+                optRow.addView(check);
+            }
+            optRow.setOnClickListener(v -> {
+                vibrateTactile(v, true);
+                dialog.dismiss();
+                if (!code.equals(currentPref)) {
+                    prefs.edit().putString(I18n.PREF_KEY, code).apply();
+                    recreate();
+                }
+            });
+            listBox.addView(optRow, new LinearLayout.LayoutParams(-1, -2));
+        }
+        sheet.addView(listBox, new LinearLayout.LayoutParams(-1, -2));
+        space(sheet, 16);
+
+        TextView cancelBtn = label(t("btn_cancel"), 15, text, true);
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setPadding(dp(16), dp(14), dp(16), dp(14));
+        cancelBtn.setBackground(buttonBackground(dark ? 0xff323236 : 0xffefeff4, surfacePressed, 16));
+        cancelBtn.setOnClickListener(v -> {
+            vibrateTactile(v, false);
+            dialog.dismiss();
+        });
+        sheet.addView(cancelBtn, new LinearLayout.LayoutParams(-1, -2));
+
+        int maxW = Math.min(getResources().getDisplayMetrics().widthPixels - dp(24), dp(520));
+        wrapper.addView(sheet, new FrameLayout.LayoutParams(maxW, -2, Gravity.CENTER_HORIZONTAL));
+        dialog.setContentView(wrapper);
+
+        android.view.Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            win.setDimAmount(dark ? 0.56f : 0.36f);
+            android.view.WindowManager.LayoutParams lp = win.getAttributes();
+            lp.width = android.view.WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.gravity = Gravity.BOTTOM;
+            win.setAttributes(lp);
+        }
+        if (animationsAllowed()) {
+            sheet.setTranslationY(dp(44));
+            sheet.setAlpha(0f);
+            sheet.animate().translationY(0f).alpha(1f).setDuration(220)
+                    .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        }
+        dialog.show();
     }
 
     private void confirmResetDefaults() {
         LinearLayout body = column();
         body.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView msg = label("将主题、光学参数及全部开关重置为出厂推荐值，并清除已导入的自定义壁纸。", 14, muted, false);
+        TextView msg = label(t("reset_dialog_msg"), 14, muted, false);
         msg.setGravity(Gravity.CENTER);
         msg.setPadding(dp(4), dp(2), dp(4), dp(4));
         body.addView(msg, new LinearLayout.LayoutParams(-1, -2));
 
-        showMiuixDialog("恢复默认设置", body, "取消", "恢复默认", true, this::resetAllDefaults);
+        showMiuixDialog(t("btn_reset"), body, t("btn_cancel"), t("btn_confirm_reset"), true, this::resetAllDefaults);
+    }
+
+    private void wallpaperSlotPill(LinearLayout rail, String icon, String title, boolean selected, final boolean darkSlot) {
+        LinearLayout pill = row();
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(10), dp(8), dp(10), dp(8));
+        if (selected) {
+            pill.setBackground(round(dark ? 0xff3a3a40 : 0xffffffff, 9));
+            if (Build.VERSION.SDK_INT >= 21) pill.setElevation(dark ? 0f : dp(1));
+        }
+        pill.addView(new Icon(icon, selected ? accent : muted, 1.9f), new LinearLayout.LayoutParams(dp(15), dp(15)));
+        TextView tv = label(title, 12, selected ? text : muted, selected);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = dp(6);
+        pill.addView(tv, lp);
+        pill.setFocusable(true);
+        pill.setOnClickListener(v -> {
+            if (wallpaperEditDark == darkSlot) return;
+            vibrateTactile(v, false);
+            wallpaperEditDark = darkSlot;
+            reloadAppearancePage();
+        });
+        rail.addView(pill, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     private void resetAllDefaults() {
-        WallpaperStore.clearWallpaper(this);
-        previewWallpaper = null;
-        previewWallpaperVersion = -1L;
-        previewWallpaperBlur = -1;
+        WallpaperStore.clearAllWallpapers(this);
+        previewWallpaperLight = null;
+        previewWallpaperDark = null;
+        previewWallpaperLightVersion = -1L;
+        previewWallpaperLightBlur = -1;
+        previewWallpaperDarkVersion = -1L;
+        previewWallpaperDarkBlur = -1;
         prefs.edit()
                 .putBoolean("enabled", true)
                 .putInt("speed", 55)
@@ -1293,6 +1489,7 @@ public final class MainActivity extends Activity {
                 .putInt(Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR)
                 .putInt(Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL)
                 .putLong(Palette.WALLPAPER_VERSION_KEY, 0L)
+                .putLong(Palette.WALLPAPER_DARK_VERSION_KEY, 0L)
                 .putBoolean(SettingsProvider.BUBBLE_GLASS_KEY, true)
                 .putBoolean(SettingsProvider.CODE_BLOCK_GLASS_KEY, true)
                 .putBoolean(SettingsProvider.AI_THINKING_RIM_KEY, true)
@@ -1303,7 +1500,7 @@ public final class MainActivity extends Activity {
         syncPreviewSensor();
         getContentResolver().notifyChange(SettingsProvider.URI, null);
         reloadAppearancePage();
-        Toast.makeText(this, "已恢复出厂推荐配置", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, t("toast_reset_done"), Toast.LENGTH_SHORT).show();
     }
 
     private void modePill(LinearLayout row, String icon, int badgeColor, String title, boolean selected, Runnable onClick) {
@@ -1391,53 +1588,63 @@ public final class MainActivity extends Activity {
         reloadAppearancePage();
     }
 
-    private void launchWallpaperPicker() {
+    private void launchWallpaperPicker(boolean darkSlot) {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("image/*");
-            startActivityForResult(intent, REQUEST_PICK_WALLPAPER);
+            startActivityForResult(intent, darkSlot ? REQUEST_PICK_WALLPAPER_DARK : REQUEST_PICK_WALLPAPER_LIGHT);
         } catch (ActivityNotFoundException | SecurityException error) {
-            Toast.makeText(this, "未找到可用的系统图库选择器", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, t("toast_no_gallery"), Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void clearCustomWallpaper() {
-        WallpaperStore.clearWallpaper(this);
-        previewWallpaper = null;
-        previewWallpaperVersion = -1L;
-        previewWallpaperBlur = -1;
-        prefs.edit().putLong(Palette.WALLPAPER_VERSION_KEY, 0L).apply();
+    private void clearCustomWallpaper(boolean darkSlot) {
+        WallpaperStore.clearWallpaper(this, darkSlot);
+        if (darkSlot) {
+            previewWallpaperDark = null;
+            previewWallpaperDarkVersion = -1L;
+            previewWallpaperDarkBlur = -1;
+            prefs.edit().putLong(Palette.WALLPAPER_DARK_VERSION_KEY, 0L).apply();
+        } else {
+            previewWallpaperLight = null;
+            previewWallpaperLightVersion = -1L;
+            previewWallpaperLightBlur = -1;
+            prefs.edit().putLong(Palette.WALLPAPER_VERSION_KEY, 0L).apply();
+        }
         syncPreviewBackgroundStyle();
         getContentResolver().notifyChange(SettingsProvider.URI, null);
         reloadAppearancePage();
-        Toast.makeText(this, "已清除自定义壁纸", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, t("toast_wall_cleared"), Toast.LENGTH_SHORT).show();
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_PICK_WALLPAPER || resultCode != RESULT_OK || data == null || data.getData() == null) {
+        if ((requestCode != REQUEST_PICK_WALLPAPER_LIGHT && requestCode != REQUEST_PICK_WALLPAPER_DARK)
+                || resultCode != RESULT_OK || data == null || data.getData() == null) {
             return;
         }
+        final boolean darkSlot = requestCode == REQUEST_PICK_WALLPAPER_DARK;
         final Uri uri = data.getData();
-        Toast.makeText(this, "正在处理壁纸…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, t("toast_wall_processing"), Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            boolean saved = WallpaperStore.saveFromUri(getApplicationContext(), uri);
+            boolean saved = WallpaperStore.saveFromUri(getApplicationContext(), uri, darkSlot);
             runOnUiThread(() -> {
                 if (!saved) {
-                    Toast.makeText(this, "读取所选图片失败，请换一张图片重试", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, t("toast_wall_failed"), Toast.LENGTH_LONG).show();
                     return;
                 }
                 long nextVer = System.currentTimeMillis();
                 prefs.edit()
                         .putString(Palette.BG_MODE_KEY, Palette.BG_MODE_WALLPAPER)
-                        .putLong(Palette.WALLPAPER_VERSION_KEY, nextVer)
+                        .putLong(darkSlot ? Palette.WALLPAPER_DARK_VERSION_KEY : Palette.WALLPAPER_VERSION_KEY, nextVer)
                         .apply();
-                previewWallpaperVersion = -1L;
+                if (darkSlot) previewWallpaperDarkVersion = -1L;
+                else previewWallpaperLightVersion = -1L;
                 syncPreviewBackgroundStyle();
                 getContentResolver().notifyChange(SettingsProvider.URI, null);
                 reloadAppearancePage();
-                Toast.makeText(this, "壁纸已应用（静态 0fps 模式）", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, t("toast_wall_applied"), Toast.LENGTH_SHORT).show();
             });
         }, "wallpaper-import").start();
     }
@@ -1447,42 +1654,67 @@ public final class MainActivity extends Activity {
         String flowTheme = Palette.normalizeTheme(prefs.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA));
         int wallBlur = Palette.clamp(prefs.getInt(Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR), 0, 25);
         int wallVeil = Palette.clamp(prefs.getInt(Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL), 0, 70);
-        long wallVer = WallpaperStore.hasWallpaper(this) ? prefs.getLong(Palette.WALLPAPER_VERSION_KEY, 0L) : 0L;
+        long lightVer = WallpaperStore.hasWallpaper(this, false) ? prefs.getLong(Palette.WALLPAPER_VERSION_KEY, 0L) : 0L;
+        long darkVer = WallpaperStore.hasWallpaper(this, true) ? prefs.getLong(Palette.WALLPAPER_DARK_VERSION_KEY, 0L) : 0L;
         int[] accents = Palette.BG_MODE_MATERIAL_YOU.equals(bgMode) ? Palette.readSystemAccents(this) : null;
-        if (!Palette.BG_MODE_WALLPAPER.equals(bgMode) || wallVer <= 0L) {
-            previewWallpaper = null;
-            previewWallpaperVersion = -1L;
-            previewWallpaperBlur = -1;
-            FlowRenderer.configureGlobalStyle(bgMode, flowTheme, accents, null, wallVeil);
+        if (!Palette.BG_MODE_WALLPAPER.equals(bgMode) || (lightVer <= 0L && darkVer <= 0L)) {
+            previewWallpaperLight = null;
+            previewWallpaperDark = null;
+            previewWallpaperLightVersion = -1L;
+            previewWallpaperLightBlur = -1;
+            previewWallpaperDarkVersion = -1L;
+            previewWallpaperDarkBlur = -1;
+            FlowRenderer.configureGlobalStyle(bgMode, flowTheme, accents, null, null, wallVeil);
             if (preview != null) preview.invalidate();
             if (wallpaperThumb != null) wallpaperThumb.invalidate();
             return;
         }
-        FlowRenderer.configureGlobalStyle(bgMode, flowTheme, null, previewWallpaper, wallVeil);
-        if (previewWallpaper != null && previewWallpaperVersion == wallVer && previewWallpaperBlur == wallBlur) {
-            if (preview != null) preview.invalidate();
-            if (wallpaperThumb != null) wallpaperThumb.invalidate();
-            return;
+        if (lightVer <= 0L) {
+            previewWallpaperLight = null;
+            previewWallpaperLightVersion = -1L;
+            previewWallpaperLightBlur = -1;
         }
-        if (!previewWallpaperLoading.compareAndSet(false, true)) return;
-        final long targetVer = wallVer;
-        final int targetBlur = wallBlur;
+        if (darkVer <= 0L) {
+            previewWallpaperDark = null;
+            previewWallpaperDarkVersion = -1L;
+            previewWallpaperDarkBlur = -1;
+        }
+        FlowRenderer.configureGlobalStyle(bgMode, flowTheme, null, previewWallpaperLight, previewWallpaperDark, wallVeil);
+        if (preview != null) preview.invalidate();
+        if (wallpaperThumb != null) wallpaperThumb.invalidate();
+        if (lightVer > 0L) loadPreviewWallpaperSlot(false, lightVer, wallBlur);
+        if (darkVer > 0L) loadPreviewWallpaperSlot(true, darkVer, wallBlur);
+    }
+
+    private void loadPreviewWallpaperSlot(final boolean darkSlot, final long targetVer, final int targetBlur) {
+        android.graphics.Bitmap cur = darkSlot ? previewWallpaperDark : previewWallpaperLight;
+        long curVer = darkSlot ? previewWallpaperDarkVersion : previewWallpaperLightVersion;
+        int curBlur = darkSlot ? previewWallpaperDarkBlur : previewWallpaperLightBlur;
+        if (cur != null && curVer == targetVer && curBlur == targetBlur) return;
+        AtomicBoolean flag = darkSlot ? previewWallpaperDarkLoading : previewWallpaperLightLoading;
+        if (!flag.compareAndSet(false, true)) return;
         new Thread(() -> {
             android.graphics.Bitmap loaded = null;
             try {
-                loaded = WallpaperStore.loadLocalPrepared(getApplicationContext(), targetBlur);
+                loaded = WallpaperStore.loadLocalPrepared(getApplicationContext(), targetBlur, darkSlot);
             } finally {
-                previewWallpaperLoading.set(false);
+                flag.set(false);
             }
             final android.graphics.Bitmap prepared = loaded;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                previewWallpaper = prepared;
-                previewWallpaperVersion = targetVer;
-                previewWallpaperBlur = targetBlur;
+                if (darkSlot) {
+                    previewWallpaperDark = prepared;
+                    previewWallpaperDarkVersion = targetVer;
+                    previewWallpaperDarkBlur = targetBlur;
+                } else {
+                    previewWallpaperLight = prepared;
+                    previewWallpaperLightVersion = targetVer;
+                    previewWallpaperLightBlur = targetBlur;
+                }
                 syncPreviewBackgroundStyle();
             });
-        }, "preview-wallpaper-load").start();
+        }, darkSlot ? "preview-wallpaper-dark-load" : "preview-wallpaper-light-load").start();
     }
 
     private void presetChip(LinearLayout row, String icon, int badgeColor, String title, String subtitle,
@@ -1527,27 +1759,83 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    private void copyDiagnosticsToClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            Toast.makeText(this, t("toast_clip_unavailable"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long installedCode = -1L;
+        String installedName = null;
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(ChatGptRestart.PACKAGE, 0);
+            installedName = info.versionName;
+            installedCode = info.getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        SharedPreferences diag = getSharedPreferences(SettingsProvider.DIAG_PREFS, 0);
+        int hookBuild = diag.getInt("hook_build", -1);
+        int matchedBuild = diag.getInt("matched_build", -1);
+        String compatMode = diag.getString("compat_mode", "");
+        long hookTime = diag.getLong("hook_time", 0L);
+        boolean activeHandshake = hookTime > 0L && installedCode > 0L && hookBuild == installedCode;
+        String report = DiagnosticsReport.format(
+                VERSION,
+                Build.MANUFACTURER,
+                Build.MODEL,
+                Build.VERSION.RELEASE,
+                Build.VERSION.SDK_INT,
+                installedName,
+                installedCode,
+                installedCode > 0L && ComposeSymbols.isSupportedBuild(installedCode),
+                activeHandshake,
+                compatMode,
+                matchedBuild,
+                prefs.getString(Palette.BG_MODE_KEY, Palette.BG_MODE_FLOW),
+                prefs.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA),
+                WallpaperStore.hasWallpaper(this, false),
+                WallpaperStore.hasWallpaper(this, true),
+                prefs.getInt(Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR),
+                prefs.getInt(Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL),
+                prefs.getBoolean("enabled", true),
+                Build.VERSION.SDK_INT >= 33 && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true),
+                prefs.getBoolean("glass_enabled", false),
+                prefs.getBoolean(FlowModule.PERFORMANCE_MODE_KEY, true),
+                prefs.getBoolean(SettingsProvider.BUBBLE_GLASS_KEY, true),
+                prefs.getBoolean(SettingsProvider.CODE_BLOCK_GLASS_KEY, true),
+                prefs.getBoolean(SettingsProvider.AI_THINKING_RIM_KEY, true),
+                prefs.getBoolean(SettingsProvider.TYPING_EFFECTS_KEY, true),
+                prefs.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY),
+                prefs.getInt(ComposerOptics.REFRACTION_KEY, ComposerOptics.DEFAULT_REFRACTION),
+                prefs.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION),
+                prefs.getInt(ComposerOptics.HIGHLIGHT_KEY, ComposerOptics.DEFAULT_HIGHLIGHT),
+                prefs.getInt("speed", 55),
+                prefs.getInt("strength", 70));
+        cm.setPrimaryClip(ClipData.newPlainText("ChatGPT-Flow-Diagnostics", report));
+        Toast.makeText(this, t("toast_diag_copied"), Toast.LENGTH_SHORT).show();
+    }
+
     private void exportConfigToClipboard() {
         String json = ConfigBackup.exportPreferences(prefs);
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) {
-            Toast.makeText(this, "无法访问系统剪贴板", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, t("toast_clip_unavailable"), Toast.LENGTH_SHORT).show();
             return;
         }
         cm.setPrimaryClip(ClipData.newPlainText("ChatGPT-Flow-LiquidGlass", json));
-        Toast.makeText(this, "已将当前 JSON 配置复制到剪贴板", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, t("toast_clip_exported"), Toast.LENGTH_SHORT).show();
     }
 
     private void importConfigFromClipboard() {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null
                 || cm.getPrimaryClip().getItemCount() == 0) {
-            Toast.makeText(this, "剪贴板为空，请先复制配置 JSON", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, t("toast_clip_empty"), Toast.LENGTH_SHORT).show();
             return;
         }
         CharSequence raw = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
         if (raw == null || !ConfigBackup.importPreferences(prefs, raw.toString())) {
-            Toast.makeText(this, "剪贴板内容不是有效的模块配置 JSON", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, t("toast_clip_invalid"), Toast.LENGTH_LONG).show();
             return;
         }
         readComposerOptics();
@@ -1555,7 +1843,7 @@ public final class MainActivity extends Activity {
         syncPreviewSensor();
         getContentResolver().notifyChange(SettingsProvider.URI, null);
         reloadAppearancePage();
-        Toast.makeText(this, "已从剪贴板导入并应用配置", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, t("toast_clip_imported"), Toast.LENGTH_SHORT).show();
     }
 
     private void reloadAppearancePage() {
@@ -1569,7 +1857,7 @@ public final class MainActivity extends Activity {
         LinearLayout hero = column();
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
         hero.setPadding(dp(16), dp(8), dp(16), dp(6));
-        TextView topTitle = label("关于", 16, text, true);
+        TextView topTitle = label(t("nav_about"), 16, text, true);
         topTitle.setGravity(Gravity.CENTER);
         hero.addView(topTitle);
         space(hero, 22);
@@ -1578,24 +1866,24 @@ public final class MainActivity extends Activity {
         hero.addView(heroIcon, new LinearLayout.LayoutParams(dp(74), dp(74)));
         space(hero, 14);
 
-        TextView appTitle = label("ChatGPT 流光 · 液态玻璃", 22, text, true);
+        TextView appTitle = label(t("app_title"), 22, text, true);
         appTitle.setGravity(Gravity.CENTER);
         hero.addView(appTitle);
         space(hero, 6);
 
-        TextView verLine = label("版本 " + VERSION, 13, muted, false);
+        TextView verLine = label(tf("about_ver_line", VERSION), 13, muted, false);
         verLine.setGravity(Gravity.CENTER);
         hero.addView(verLine);
         space(hero, 4);
 
-        TextView slogan = label("让每一次对话，都有自己的色彩。", 13, muted, false);
+        TextView slogan = label(t("slogan"), 13, muted, false);
         slogan.setGravity(Gravity.CENTER);
         hero.addView(slogan);
         parent.addView(hero, new LinearLayout.LayoutParams(-1, -2));
 
-        section(parent, "关于模块", null);
+        section(parent, t("about_section_module"), null);
         LinearLayout aboutCard = card(parent);
-        TextView intro = label("为 ChatGPT 带来 120Hz 原生 VSync 调度、苹果式无雾化液态玻璃折射、多套流光与静态壁纸，以及 AI 思考呼吸光边。", 13, text, false);
+        TextView intro = label(t("about_intro"), 13, text, false);
         intro.setPadding(dp(16), dp(16), dp(16), dp(15));
         aboutCard.addView(intro);
         divider(aboutCard);
@@ -1603,20 +1891,20 @@ public final class MainActivity extends Activity {
                 "dx101625/ChatGPT-Flow-LiquidGlass",
                 "https://github.com/dx101625/ChatGPT-Flow-LiquidGlass");
 
-        section(parent, "帮助与反馈", null);
+        section(parent, t("about_section_help"), null);
         LinearLayout helpCard = card(parent);
-        actionLinkRow(helpCard, "book", BADGE_BLUE, "使用帮助", "三步上手、作用域设置与重启说明", this::showUsageHelpDialog);
+        actionLinkRow(helpCard, "book", BADGE_BLUE, t("about_usage_title"), t("about_usage_sub"), this::showUsageHelpDialog);
         dividerInset(helpCard);
-        linkRow(helpCard, "bug", BADGE_AMBER, "反馈问题与适配", "提交 Bug 报告或新版本 ChatGPT 适配请求",
+        linkRow(helpCard, "bug", BADGE_AMBER, t("about_feedback_title"), t("about_feedback_sub"),
                 "https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/issues");
 
-        section(parent, "版本信息", null);
+        section(parent, t("about_section_ver"), null);
         LinearLayout versions = card(parent);
-        info(versions, "chatgpt", BADGE_OPENAI, "适配 ChatGPT", "1.2026.307 – 1.2026.356");
+        info(versions, "chatgpt", BADGE_OPENAI, t("about_info_chatgpt"), "1.2026.307 – 1.2026.356");
         dividerInset(versions);
-        info(versions, "cpu", BADGE_SLATE, "构建版本", "2630709 – 2635606（含自动兼容）");
+        info(versions, "cpu", BADGE_SLATE, t("about_info_builds"), t("about_info_builds_val"));
         dividerInset(versions);
-        info(versions, "lsposed", BADGE_BLUE, "框架接口", "LSPosed API 102");
+        info(versions, "lsposed", BADGE_BLUE, t("about_info_api"), "LSPosed API 102");
         space(parent, 20);
         TextView footer = label("ChatGPT Flow · Liquid Glass", 11, muted, false);
         footer.setGravity(Gravity.CENTER);
@@ -1627,14 +1915,14 @@ public final class MainActivity extends Activity {
         LinearLayout body = column();
         LinearLayout stepsBox = column();
         stepsBox.setBackground(round(dark ? 0xff2c2c2e : 0xfff5f6fa, 18));
-        dialogStep(stepsBox, "01", BADGE_BLUE, "启用模块", "在 LSPosed 管理器中启用「ChatGPT 流光 · 液态玻璃」");
+        dialogStep(stepsBox, "01", BADGE_BLUE, t("help_step1_title"), t("help_step1_desc"));
         dividerInset(stepsBox);
-        dialogStep(stepsBox, "02", BADGE_PURPLE, "勾选作用域", "在作用域列表中仅需勾选「ChatGPT」");
+        dialogStep(stepsBox, "02", BADGE_PURPLE, t("help_step2_title"), t("help_step2_desc"));
         dividerInset(stepsBox);
-        dialogStep(stepsBox, "03", BADGE_GREEN, "重启应用生效", "回到「概览」点击「重启 ChatGPT」，有 Root 自动强停重开，无 Root 跳转应用详情页辅助停止");
+        dialogStep(stepsBox, "03", BADGE_GREEN, t("help_step3_title"), t("help_step3_desc"));
         body.addView(stepsBox, new LinearLayout.LayoutParams(-1, -2));
 
-        showMiuixDialog("使用帮助", body, null, "我知道了", false, null);
+        showMiuixDialog(t("about_usage_title"), body, null, t("btn_got_it"), false, null);
     }
 
     private void dialogStep(LinearLayout parent, String number, int badgeColor, String title, String subtitle) {
@@ -1811,7 +2099,7 @@ public final class MainActivity extends Activity {
         copy.addView(caption);
         if (key.equals("enabled")) {
             effectLabel = caption;
-            caption.setText(prefs.getBoolean(key, fallback) ? "流光背景已开启 · 后台自动暂停" : "流光已关闭 · 液态玻璃仍独立生效");
+            caption.setText(prefs.getBoolean(key, fallback) ? t("master_sub_on") : t("master_sub_off"));
         }
         row.addView(copy, copyLp);
         MiuixSwitch control = new MiuixSwitch();
@@ -1849,11 +2137,11 @@ public final class MainActivity extends Activity {
         final boolean commitOnRelease = Palette.WALLPAPER_BLUR_KEY.equals(key);
         MiuixSlider bar = new MiuixSlider(minimum, maximum, value, fallback);
         bar.setId(id(key));
-        bar.setContentDescription(title + "，" + value + unit);
+        bar.setContentDescription(title + ": " + value + unit);
         bar.setListener(new SliderListener() {
             @Override public void onValueChanged(int next, boolean fromUser) {
                 valueLabel.setText(next + unit);
-                bar.setContentDescription(title + "，" + next + unit);
+                bar.setContentDescription(title + ": " + next + unit);
                 if (fromUser && !commitOnRelease) save(key, next);
             }
             @Override public void onRelease(int finalValue) {
@@ -1886,7 +2174,7 @@ public final class MainActivity extends Activity {
         if (preview != null) preview.invalidate();
         if (liquidNav != null) liquidNav.invalidate();
         if (effectLabel != null && key.equals("enabled")) {
-            effectLabel.setText((Boolean) value ? "流光背景已开启 · 后台自动暂停" : "流光已关闭 · 液态玻璃仍独立生效");
+            effectLabel.setText((Boolean) value ? t("master_sub_on") : t("master_sub_off"));
         }
         if (page == 1 && key.equals(SettingsProvider.LIQUID_GLASS_PREF)) {
             reloadAppearancePage();
@@ -1910,7 +2198,7 @@ public final class MainActivity extends Activity {
             container.setAlpha(busy ? .62f : 1f);
         }
         restartButton.setEnabled(!busy);
-        restartButton.setText(busy ? "正在重启 ChatGPT…" : "重启 ChatGPT");
+        restartButton.setText(busy ? t("restart_btn_busy") : t("restart_btn"));
     }
 
     private void openChatGptAppDetails(Context context) {
@@ -1926,7 +2214,7 @@ public final class MainActivity extends Activity {
     private void restartChatGPT() {
         Intent intent = getPackageManager().getLaunchIntentForPackage(ChatGptRestart.PACKAGE);
         if (intent == null) {
-            Toast.makeText(this, "未在当前 Android 用户中找到 ChatGPT", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, t("toast_chatgpt_missing"), Toast.LENGTH_LONG).show();
             return;
         }
         if (!RESTARTING.compareAndSet(false, true)) return;
@@ -1943,20 +2231,20 @@ public final class MainActivity extends Activity {
                     try {
                         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     } catch (ActivityNotFoundException | SecurityException error) {
-                        Toast.makeText(context, "已停止 ChatGPT，系统未能重新打开它", Toast.LENGTH_LONG).show();
+                        Toast.makeText(context, t("toast_relaunch_failed"), Toast.LENGTH_LONG).show();
                     }
                     return;
                 }
                 if (result == ChatGptRestart.Result.NO_ROOT || result == ChatGptRestart.Result.DENIED) {
                     openChatGptAppDetails(context);
-                    Toast.makeText(context, "未获 Root 授权，已打开应用详情页，请点击「强行停止」后重开 ChatGPT", Toast.LENGTH_LONG).show();
+                    Toast.makeText(context, t("toast_no_root"), Toast.LENGTH_LONG).show();
                     return;
                 }
                 String message;
                 switch (result) {
-                    case STOP_FAILED: message = "Root 已授权，系统未能强行停止 ChatGPT"; break;
-                    case TIMED_OUT: message = "等待 Root 授权或停止 ChatGPT 超时"; break;
-                    default: message = "重启 ChatGPT 已中断";
+                    case STOP_FAILED: message = t("toast_stop_failed"); break;
+                    case TIMED_OUT: message = t("toast_stop_timeout"); break;
+                    default: message = t("toast_restart_interrupted");
                 }
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show();
             });
@@ -1967,6 +2255,8 @@ public final class MainActivity extends Activity {
         if (scroll != null && page >= 0) offsets[page] = scroll.getScrollY();
         out.putInt("page", page);
         out.putInt("appearance_tab", appearanceTab);
+        out.putBoolean("preview_dark", previewDark);
+        out.putBoolean("wallpaper_edit_dark", wallpaperEditDark);
         out.putIntArray("offsets", offsets);
         super.onSaveInstanceState(out);
     }
@@ -1996,7 +2286,7 @@ public final class MainActivity extends Activity {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException | SecurityException error) {
-            Toast.makeText(this, "未找到可用的浏览器打开链接", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, t("toast_no_browser"), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2191,7 +2481,7 @@ public final class MainActivity extends Activity {
         private long aiRimDemoUntil;
         private long typingDemoStart;
         private int typingDemoStep = -1;
-        private View composer, topLeftBtn, topRightBtn, mockDockView;
+        private View composer, topLeftBtn, topThemeBtn, topRightBtn, mockDockView;
         private TextView composerPrompt;
         private int selectedTab = 0;
         private float tabProgress = 0f;
@@ -2223,8 +2513,10 @@ public final class MainActivity extends Activity {
         void selectDockTab(int target, Icon[] dockIcons) {
             if (target == selectedTab) return;
             selectedTab = target;
+            int pText = previewDark ? 0xffe8e8ea : 0xff000000;
+            int pMuted = previewDark ? 0xff989ba6 : 0xff6f7588;
             for (int i = 0; i < dockIcons.length; i++) {
-                dockIcons[i].color(i == target ? text : muted);
+                dockIcons[i].color(i == target ? pText : pMuted);
             }
             if (tabAnim != null) tabAnim.cancel();
             final float start = tabProgress;
@@ -2286,9 +2578,11 @@ public final class MainActivity extends Activity {
             clip.addRoundRect(bounds, dp(20), dp(20), Path.Direction.CW);
             canvas.clipPath(clip);
 
+            boolean pDark = previewDark;
+            int pText = pDark ? 0xffe8e8ea : 0xff000000;
             boolean on = prefs.getBoolean("enabled", true);
             int strength = prefs.getInt("strength", 70);
-            int base = dark ? 0xff1b1d24 : 0xfff8f9fc;
+            int base = pDark ? 0xff1b1d24 : 0xfff8f9fc;
             int speed = prefs.getInt("speed", 55);
             float density = getResources().getDisplayMetrics().density;
             int blurDp = prefs.getInt("glass_blur", 22);
@@ -2300,17 +2594,17 @@ public final class MainActivity extends Activity {
                     && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true);
             long time = SystemClock.uptimeMillis();
 
-            drawPreviewBackdrop(canvas, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
+            drawPreviewBackdrop(canvas, pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
 
             LiquidGlassRenderer.BackdropRecorder recorder = (rec, left, top, right, bottom) -> {
-                drawPreviewBackdrop(rec, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
+                drawPreviewBackdrop(rec, pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
                 return true;
             };
 
             float sx = previewGravity.tiltX();
             float sy = previewGravity.tiltY();
 
-            // 1. Top circular buttons & mode switch capsule
+            // 1. Top circular buttons, light/dark preview pill & bottom dock
             if (liquid || (on && frosted)) {
                 if (topLeftBtn != null && topLeftBtn.getWidth() > 0) {
                     viewRectInPreview(topLeftBtn, btnBounds);
@@ -2318,6 +2612,16 @@ public final class MainActivity extends Activity {
                     material.draw(canvas, "prevLeftBtn", btnBounds, r, r, 0, 0, renderer, getWidth(), getHeight(),
                             base, base, speed, strength, time, density, blurDp, tintPct, false, null, null,
                             liquid ? GlassPolicy.BUTTON : GlassPolicy.NONE, 0, sx, sy, 0, 0, composerOptics, frosted, powerSave, recorder);
+                }
+                if (topThemeBtn != null && topThemeBtn.getWidth() > 0) {
+                    viewRectInPreview(topThemeBtn, btnBounds);
+                    float r = btnBounds.height() * 0.5f;
+                    if (!material.draw(canvas, "prevThemePill", btnBounds, r, r, 0, 0, renderer, getWidth(), getHeight(),
+                            base, base, speed, strength, time, density, blurDp, tintPct, false, null, null,
+                            liquid ? GlassPolicy.PILL : GlassPolicy.NONE, 0, sx, sy, 0, 0, composerOptics, frosted, powerSave, recorder)) {
+                        composerFallback.setColor(pDark ? 0x38ffffff : 0x66ffffff);
+                        canvas.drawRoundRect(btnBounds, r, r, composerFallback);
+                    }
                 }
                 if (topRightBtn != null && topRightBtn.getWidth() > 0) {
                     viewRectInPreview(topRightBtn, btnBounds);
@@ -2341,10 +2645,15 @@ public final class MainActivity extends Activity {
                                 base, base, speed, strength, time, density, blurDp, tintPct, true, null, null,
                                 GlassPolicy.SELECTED_TAB, tabPulse, sx, sy, 0, 0, composerOptics, frosted, powerSave, recorder);
                     } else {
-                        composerFallback.setColor(dark ? 0x26ffffff : 0x52ffffff);
+                        composerFallback.setColor(pDark ? 0x26ffffff : 0x52ffffff);
                         canvas.drawRoundRect(tabBounds, sr, sr, composerFallback);
                     }
                 }
+            } else if (topThemeBtn != null && topThemeBtn.getWidth() > 0) {
+                viewRectInPreview(topThemeBtn, btnBounds);
+                float r = btnBounds.height() * 0.5f;
+                composerFallback.setColor(pDark ? 0x38ffffff : 0x80ffffff);
+                canvas.drawRoundRect(btnBounds, r, r, composerFallback);
             }
 
             // 2. Bottom composer lens with live 2D spring press
@@ -2365,7 +2674,7 @@ public final class MainActivity extends Activity {
                         renderer, getWidth(), getHeight(), base, base, speed, strength, time,
                         density, blurDp, tintPct, false, null, null, liquid ? GlassPolicy.INPUT : GlassPolicy.NONE,
                         p, tx, ty, fx, fy, composerOptics, frosted, powerSave, recorder)) {
-                    composerFallback.setColor(dark ? 0xff34343a : 0xfff6f6f6);
+                    composerFallback.setColor(pDark ? 0xff34343a : 0xfff6f6f6);
                     canvas.drawRoundRect(composerBounds, radius, radius, composerFallback);
                 }
                 if (liquid && prefs.getBoolean(SettingsProvider.AI_THINKING_RIM_KEY, true) && time < aiRimDemoUntil) {
@@ -2382,10 +2691,10 @@ public final class MainActivity extends Activity {
                     float pulse = 0.78f + 0.22f * (float) Math.sin(time * 0.0042);
                     demoRimOuter.setShader(demoRimShader);
                     demoRimOuter.setStrokeWidth(Math.max(3.5f * density, 4.5f));
-                    demoRimOuter.setAlpha(Palette.clamp(Math.round(255f * fade * pulse * (dark ? 0.36f : 0.30f)), 0, 255));
+                    demoRimOuter.setAlpha(Palette.clamp(Math.round(255f * fade * pulse * (pDark ? 0.36f : 0.30f)), 0, 255));
                     demoRimInner.setShader(demoRimShader);
                     demoRimInner.setStrokeWidth(Math.max(1.6f * density, 2f));
-                    demoRimInner.setAlpha(Palette.clamp(Math.round(255f * fade * pulse * (dark ? 0.92f : 0.86f)), 0, 255));
+                    demoRimInner.setAlpha(Palette.clamp(Math.round(255f * fade * pulse * (pDark ? 0.92f : 0.86f)), 0, 255));
                     canvas.drawRoundRect(composerBounds, radius, radius, demoRimOuter);
                     canvas.drawRoundRect(composerBounds, radius, radius, demoRimInner);
                 }
@@ -2393,7 +2702,7 @@ public final class MainActivity extends Activity {
                 // Live Typing FX demo (Energy Cursor + Jelly Text + Delete Burst Particles) inside sandbox composer
                 if (prefs.getBoolean(SettingsProvider.TYPING_EFFECTS_KEY, true) && typingDemoStart > 0L) {
                     long elapsed = time - typingDemoStart;
-                    final String[] frames = {"", "液", "液态", "液态玻", "液态玻璃", "液态玻", "液态"};
+                    final String[] frames = I18n.typingDemoFrames(lang);
                     int stepIdx = elapsed < 2600L ? Math.min(frames.length - 1, (int) (elapsed / 320L)) : frames.length;
                     float textStartX = composerBounds.left + dp(44);
                     float textBaselineY = composerBounds.centerY() + 4.5f * density;
@@ -2406,24 +2715,24 @@ public final class MainActivity extends Activity {
                         float caretX = textStartX + previewTextPaint.measureText(curText);
                         if (stepIdx != typingDemoStep) {
                             typingDemoStep = stepIdx;
-                            demoTyping.observeCursor(caretX, cTop, cBot, density, dark, time);
+                            demoTyping.observeCursor(caretX, cTop, cBot, density, pDark, time);
                         } else {
-                            demoTyping.observeCursor(caretX, cTop, cBot, density, dark, time);
+                            demoTyping.observeCursor(caretX, cTop, cBot, density, pDark, time);
                         }
                         final String drawStr = curText;
                         Runnable drawDemoText = () -> {
-                            previewTextPaint.setColor(text);
+                            previewTextPaint.setColor(pText);
                             canvas.drawText(drawStr, textStartX, textBaselineY, previewTextPaint);
                         };
                         if (!demoTyping.drawJellyLayout(canvas, identityMatrix, density, time, drawDemoText)) {
                             drawDemoText.run();
                         }
-                        demoTyping.drawOverlay(canvas, identityMatrix, density, dark, time);
+                        demoTyping.drawOverlay(canvas, identityMatrix, density, pDark, time);
                     } else if (demoTyping.needsFrame(time)) {
                         if (composerPrompt != null) composerPrompt.setAlpha(0f);
-                        previewTextPaint.setColor(text);
+                        previewTextPaint.setColor(pText);
                         canvas.drawText(frames[frames.length - 1], textStartX, textBaselineY, previewTextPaint);
-                        demoTyping.drawOverlay(canvas, identityMatrix, density, dark, time);
+                        demoTyping.drawOverlay(canvas, identityMatrix, density, pDark, time);
                     } else {
                         typingDemoStart = 0L;
                         typingDemoStep = -1;
@@ -2445,8 +2754,10 @@ public final class MainActivity extends Activity {
             }
         }
 
-        private void drawPreviewBackdrop(Canvas c, boolean on, int base, int speed, int strength, long time,
+        private void drawPreviewBackdrop(Canvas c, boolean pDark, boolean on, int base, int speed, int strength, long time,
                                          float density, int blurDp, int tintPct, boolean frosted, boolean powerSave, boolean liquid) {
+            int pText = pDark ? 0xffe8e8ea : 0xff000000;
+            int pMuted = pDark ? 0xff989ba6 : 0xff6f7588;
             renderer.drawAt(c, getWidth(), getHeight(), base, base, on, speed, strength, time);
             float w = getWidth();
             float yShift = scrollOffsetY;
@@ -2459,21 +2770,24 @@ public final class MainActivity extends Activity {
             };
 
             // 1. Simulated right-aligned User Message Bubble (live linked to bubble_glass_enabled)
+            String userMsg = t("sandbox_user_msg");
+            previewTextPaint.setTextSize(dp(12));
             float bubbleTop = dp(64) + yShift;
             float bubbleH = dp(34);
-            float bubbleW = Math.min(w - padX * 2f - dp(36), dp(176));
+            float maxBubbleW = Math.max(dp(150), w - padX * 2f - dp(24));
+            float bubbleW = Math.min(maxBubbleW, Math.max(dp(156), previewTextPaint.measureText(userMsg) + dp(26)));
             bubbleBounds.set(w - padX - bubbleW, bubbleTop, w - padX, bubbleTop + bubbleH);
             float bubbleR = dp(17);
             if (!bubbleGlass || !material.draw(c, "prevBubble", bubbleBounds, bubbleR, bubbleR, 0, 0,
-                    renderer, getWidth(), getHeight(), base, dark ? 0xff2b2f3c : 0xffeef0f5, speed, strength, time,
+                    renderer, getWidth(), getHeight(), base, pDark ? 0xff2b2f3c : 0xffeef0f5, speed, strength, time,
                     density, blurDp, tintPct, false, null, null, GlassPolicy.USER_BUBBLE,
                     0, 0, 0, 0, 0, composerOptics, frosted, powerSave, pureBgRecorder)) {
-                samplePaint.setColor(dark ? 0xff2c2f3a : 0xffeaecef);
+                samplePaint.setColor(pDark ? 0xff2c2f3a : 0xffeaecef);
                 c.drawRoundRect(bubbleBounds, bubbleR, bubbleR, samplePaint);
             }
             previewTextPaint.setTextSize(dp(12));
-            previewTextPaint.setColor(text);
-            c.drawText("用液态玻璃写一段代码", bubbleBounds.left + dp(13), bubbleBounds.centerY() + dp(4), previewTextPaint);
+            previewTextPaint.setColor(pText);
+            c.drawText(userMsg, bubbleBounds.left + dp(13), bubbleBounds.centerY() + dp(4), previewTextPaint);
 
             // 2. Simulated left-aligned Markdown Code Block card (live linked to code_block_glass_enabled)
             float codeTop = bubbleBounds.bottom + dp(10);
@@ -2482,22 +2796,22 @@ public final class MainActivity extends Activity {
             codeBounds.set(padX, codeTop, padX + codeW, codeTop + codeH);
             float codeR = dp(16);
             if (!codeGlass || !material.draw(c, "prevCode", codeBounds, codeR, codeR, 0, 0,
-                    renderer, getWidth(), getHeight(), base, dark ? 0xff1e2230 : 0xfff3f5fa, speed, strength, time,
+                    renderer, getWidth(), getHeight(), base, pDark ? 0xff1e2230 : 0xfff3f5fa, speed, strength, time,
                     density, blurDp, tintPct, false, null, null, GlassPolicy.CODE_BLOCK,
                     0, 0, 0, 0, 0, composerOptics, frosted, powerSave, pureBgRecorder)) {
-                samplePaint.setColor(dark ? 0xff222530 : 0xfff1f3f8);
+                samplePaint.setColor(pDark ? 0xff222530 : 0xfff1f3f8);
                 c.drawRoundRect(codeBounds, codeR, codeR, samplePaint);
             }
             previewTextPaint.setTextSize(dp(10));
-            previewTextPaint.setColor(muted);
-            c.drawText("kotlin  ·  复制代码", codeBounds.left + dp(12), codeBounds.top + dp(17), previewTextPaint);
-            samplePaint.setColor(dark ? 0x22ffffff : 0x16000000);
+            previewTextPaint.setColor(pMuted);
+            c.drawText(t("sandbox_copy_code"), codeBounds.left + dp(12), codeBounds.top + dp(17), previewTextPaint);
+            samplePaint.setColor(pDark ? 0x22ffffff : 0x16000000);
             c.drawRect(codeBounds.left + dp(10), codeBounds.top + dp(23), codeBounds.right - dp(10), codeBounds.top + dp(24), samplePaint);
 
             previewCodePaint.setTextSize(dp(11));
-            previewCodePaint.setColor(dark ? 0xff93c5fd : 0xff2563eb);
+            previewCodePaint.setColor(pDark ? 0xff93c5fd : 0xff2563eb);
             c.drawText("val glass = LiquidGlass(", codeBounds.left + dp(12), codeBounds.top + dp(42), previewCodePaint);
-            previewCodePaint.setColor(dark ? 0xffd8b4fe : 0xff7c3aed);
+            previewCodePaint.setColor(pDark ? 0xffd8b4fe : 0xff7c3aed);
             String optLine = "  opacity=" + prefs.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY)
                     + "%, disp=" + prefs.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION) + "%)";
             c.drawText(optLine, codeBounds.left + dp(12), codeBounds.top + dp(59), previewCodePaint);
@@ -2531,11 +2845,11 @@ public final class MainActivity extends Activity {
             clip.rewind();
             clip.addRoundRect(rect, dp(16), dp(16), Path.Direction.CW);
             canvas.clipPath(clip);
-            int base = dark ? 0xff1b1d24 : 0xfff8f9fc;
+            int base = wallpaperEditDark ? 0xff1b1d24 : 0xfff8f9fc;
             thumbRenderer.drawAt(canvas, w, h, base, base, true, 55, 70, SystemClock.uptimeMillis());
-            textPaint.setColor(dark ? 0xfff2f3f7 : 0xff1b1d24);
+            textPaint.setColor(wallpaperEditDark ? 0xfff2f3f7 : 0xff1b1d24);
             textPaint.setTextSize(dp(13));
-            canvas.drawText("壁纸与遮罩清晰度实时预览", w * 0.5f, h * 0.5f + dp(5), textPaint);
+            canvas.drawText(t("wallpaper_preview_hint"), w * 0.5f, h * 0.5f + dp(5), textPaint);
             badgePaint.setStyle(Paint.Style.STROKE);
             badgePaint.setStrokeWidth(dp(1));
             badgePaint.setColor(dark ? 0x33ffffff : 0x22000000);
@@ -2941,7 +3255,7 @@ public final class MainActivity extends Activity {
 
     /** Small monochrome line icons, drawn at any density without a font dependency. */
     private final class Icon extends View {
-        private final String kind;
+        private String kind;
         private final Paint paint = new Paint(3);
         private final Path path = new Path();
 
@@ -2961,6 +3275,12 @@ public final class MainActivity extends Activity {
         }
 
         void color(int color) { paint.setColor(color); invalidate(); }
+
+        void setKind(String nextKind, int color) {
+            this.kind = nextKind;
+            paint.setColor(color);
+            invalidate();
+        }
         private void segment(Canvas c, float x, float y, float a, float b) { c.drawLine(x, y, a, b, paint); }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -3258,6 +3578,29 @@ public final class MainActivity extends Activity {
                 path.cubicTo(17.8f, 16.9f, 20, 17.2f, 20, 18.2f);
                 path.close();
                 canvas.drawPath(path, paint);
+            } else if (kind.equals("sun")) {
+                canvas.drawCircle(12f, 12f, 4.1f, paint);
+                canvas.drawLine(12f, 3.2f, 12f, 5.4f, paint);
+                canvas.drawLine(12f, 18.6f, 12f, 20.8f, paint);
+                canvas.drawLine(3.2f, 12f, 5.4f, 12f, paint);
+                canvas.drawLine(18.6f, 12f, 20.8f, 12f, paint);
+                canvas.drawLine(5.8f, 5.8f, 7.3f, 7.3f, paint);
+                canvas.drawLine(16.7f, 16.7f, 18.2f, 18.2f, paint);
+                canvas.drawLine(18.2f, 5.8f, 16.7f, 7.3f, paint);
+                canvas.drawLine(7.3f, 16.7f, 5.8f, 18.2f, paint);
+            } else if (kind.equals("moon")) {
+                path.moveTo(18.8f, 14.2f);
+                path.cubicTo(16.6f, 15.1f, 13.8f, 14.5f, 12.1f, 12.6f);
+                path.cubicTo(10.3f, 10.6f, 10.0f, 7.8f, 11.2f, 5.4f);
+                path.cubicTo(7.4f, 5.8f, 4.7f, 9.2f, 5.1f, 13.1f);
+                path.cubicTo(5.6f, 17.3f, 9.4f, 20.1f, 13.6f, 19.6f);
+                path.cubicTo(16.1f, 19.3f, 18.1f, 17.5f, 18.8f, 14.2f);
+                path.close();
+                canvas.drawPath(path, paint);
+            } else if (kind.equals("globe")) {
+                canvas.drawCircle(12f, 12f, 8.5f, paint);
+                canvas.drawLine(3.6f, 12f, 20.4f, 12f, paint);
+                canvas.drawOval(new RectF(8.2f, 3.5f, 15.8f, 20.5f), paint);
             } else if (kind.equals("fork")) {
                 canvas.drawCircle(7f, 6.2f, 2.1f, paint);
                 canvas.drawCircle(17f, 6.2f, 2.1f, paint);

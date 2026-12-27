@@ -7,6 +7,7 @@ public final class Palette {
     public static final String WALLPAPER_BLUR_KEY = "wallpaper_blur";
     public static final String WALLPAPER_VEIL_KEY = "wallpaper_veil";
     public static final String WALLPAPER_VERSION_KEY = "wallpaper_version";
+    public static final String WALLPAPER_DARK_VERSION_KEY = "wallpaper_dark_version";
 
     public static final String BG_MODE_FLOW = "flow";
     public static final String BG_MODE_MATERIAL_YOU = "material_you";

@@ -68,7 +68,8 @@ public final class SettingsProvider extends ContentProvider {
                 ComposerOptics.DISPERSION_KEY, ComposerOptics.HIGHLIGHT_KEY,
                 FlowModule.HIGH_REFRESH_KEY, GravityTilt.PREF_KEY, FlowModule.PERFORMANCE_MODE_KEY,
                 Palette.BG_MODE_KEY, Palette.FLOW_THEME_KEY,
-                Palette.WALLPAPER_BLUR_KEY, Palette.WALLPAPER_VEIL_KEY, Palette.WALLPAPER_VERSION_KEY,
+                Palette.WALLPAPER_BLUR_KEY, Palette.WALLPAPER_VEIL_KEY,
+                Palette.WALLPAPER_VERSION_KEY, Palette.WALLPAPER_DARK_VERSION_KEY,
                 BUBBLE_GLASS_KEY, CODE_BLOCK_GLASS_KEY, AI_THINKING_RIM_KEY, TYPING_EFFECTS_KEY
         });
         c.addRow(new Object[]{
@@ -92,7 +93,8 @@ public final class SettingsProvider extends ContentProvider {
                 Palette.normalizeTheme(p.getString(Palette.FLOW_THEME_KEY, Palette.THEME_AURORA)),
                 Palette.clamp(p.getInt(Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR), 0, 25),
                 Palette.clamp(p.getInt(Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL), 0, 70),
-                WallpaperStore.hasWallpaper(context) ? p.getLong(Palette.WALLPAPER_VERSION_KEY, 0L) : 0L,
+                WallpaperStore.hasWallpaper(context, false) ? p.getLong(Palette.WALLPAPER_VERSION_KEY, 0L) : 0L,
+                WallpaperStore.hasWallpaper(context, true) ? p.getLong(Palette.WALLPAPER_DARK_VERSION_KEY, 0L) : 0L,
                 p.getBoolean(BUBBLE_GLASS_KEY, true) ? 1 : 0,
                 p.getBoolean(CODE_BLOCK_GLASS_KEY, true) ? 1 : 0,
                 p.getBoolean(AI_THINKING_RIM_KEY, true) ? 1 : 0,
@@ -103,8 +105,16 @@ public final class SettingsProvider extends ContentProvider {
     }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        if (uri == null || !URI.getAuthority().equals(uri.getAuthority())
-                || !"/wallpaper".equals(uri.getPath())) {
+        if (uri == null || !URI.getAuthority().equals(uri.getAuthority())) {
+            throw new FileNotFoundException("Unknown wallpaper URI");
+        }
+        String path = uri.getPath();
+        boolean darkSlot;
+        if ("/wallpaper".equals(path)) {
+            darkSlot = false;
+        } else if ("/wallpaper_dark".equals(path)) {
+            darkSlot = true;
+        } else {
             throw new FileNotFoundException("Unknown wallpaper URI");
         }
         if (!"r".equals(mode)) {
@@ -114,7 +124,7 @@ public final class SettingsProvider extends ContentProvider {
         if (context == null || !isAuthorizedWallpaperCaller(context)) {
             throw new SecurityException("Unauthorized wallpaper caller");
         }
-        File file = WallpaperStore.wallpaperFile(context);
+        File file = WallpaperStore.wallpaperFile(context, darkSlot);
         if (!file.isFile() || file.length() <= 0L) {
             throw new FileNotFoundException("No custom wallpaper configured");
         }
@@ -170,7 +180,9 @@ public final class SettingsProvider extends ContentProvider {
     }
 
     @Override public String getType(Uri uri) {
-        if (uri != null && "/wallpaper".equals(uri.getPath())) return "image/jpeg";
+        if (uri != null && ("/wallpaper".equals(uri.getPath()) || "/wallpaper_dark".equals(uri.getPath()))) {
+            return "image/jpeg";
+        }
         return "vnd.android.cursor.item/vnd.chatgpt.flow.config";
     }
     @Override public Uri insert(Uri u, ContentValues v) { throw new UnsupportedOperationException("Read only"); }

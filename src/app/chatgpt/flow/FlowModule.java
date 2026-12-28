@@ -50,7 +50,10 @@ public final class FlowModule extends XposedModule {
     private long lastFlowFrameMs;
     private long scrollWatchUntil;
     private volatile int installedChatBuild;
-    private boolean scheduled, observerRegistered, lifecycleRegistered, localMirrorLoaded, versionOk = true;
+    private boolean scheduled, scheduledDelayed, observerRegistered, lifecycleRegistered, localMirrorLoaded, versionOk = true;
+    private long scheduledDueAtMs;
+    private float touchDownX, touchDownY;
+    private boolean touchDragged, touchInIgnoredChrome;
     private volatile boolean enabled = true;
     private volatile boolean frostedEnabled = true;
     private volatile boolean liquidGlassEnabled = true;
@@ -82,6 +85,7 @@ public final class FlowModule extends XposedModule {
     private final AtomicLong wallpaperDarkRequestSeq = new AtomicLong();
     private final AtomicBoolean remoteSyncRunning = new AtomicBoolean();
     private final AtomicBoolean remoteSyncPending = new AtomicBoolean();
+    private SettingsSnapshot lastAppliedSnapshot;
     private final ExecutorService settingsExecutor = newSingleDaemonExecutor("flow-settings-sync");
     private final ExecutorService wallpaperExecutor = newSingleDaemonExecutor("flow-wallpaper-worker");
     private long aiStartedAt;
@@ -213,24 +217,40 @@ public final class FlowModule extends XposedModule {
                 if (chain.getThisObject() == activity.get()) {
                     long now = SystemClock.uptimeMillis();
                     MotionEvent event = (MotionEvent) chain.getArg(0);
+                    int act = event.getActionMasked();
                     if (typingEffectsEnabled && glass != null) {
-                        int act = event.getActionMasked();
                         if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE || act == MotionEvent.ACTION_UP) {
                             glass.noteTypingTouch(now);
                         }
                     }
                     if (liquidGlassConfigured()) {
-                    if (ValueAnimator.areAnimatorsEnabled()) {
-                        glassPress.observe(event, now);
-                    }
+                    final Activity targetActivity = (Activity) chain.getThisObject();
                     TabBarDragState activeDrag = tabBarDrag;
                     int dragResult = tabBarDrag.observeTouch(event, glassDensity(), now);
-                    if (dragResult == 0 && (hostSelectorDrag.isPressedOrDragging()
-                            || (glass != null && glass.hostSelectorInteractive()))) {
+                    if (dragResult == 0 && !tabBarDrag.isPressedOrDragging()
+                            && (hostSelectorDrag.isPressedOrDragging()
+                                    || (glass != null && glass.hostSelectorInteractive()))) {
                         activeDrag = hostSelectorDrag;
                         dragResult = hostSelectorDrag.observeTouch(event, glassDensity(), now);
                     }
+                    if (activeDrag.consumeCrossHaptic()) {
+                        performDragHaptic(targetActivity, false);
+                    }
+                    if (activeDrag.consumeConfirmHaptic()) {
+                        performDragHaptic(targetActivity, true);
+                    }
+                    boolean tabRowTouched = tabBarDrag.isPressedOrDragging() || hostSelectorDrag.isPressedOrDragging()
+                            || dragResult != 0;
+                    boolean composerTapDown = act == MotionEvent.ACTION_DOWN
+                            && glass != null && glass.isTouchInComposer(event.getRawX(), event.getRawY());
+                    if (act == MotionEvent.ACTION_DOWN && !composerTapDown && !tabRowTouched && glass != null) {
+                        glass.clearPressedNode();
+                    }
+                    if (ValueAnimator.areAnimatorsEnabled() && !composerTapDown && !tabRowTouched) {
+                        glassPress.observe(event, now);
+                    }
                     if (dragResult == 1) {
+                        glassPress.reset();
                         MotionEvent cancel = MotionEvent.obtain(event);
                         cancel.setAction(MotionEvent.ACTION_CANCEL);
                         try {
@@ -246,7 +266,6 @@ public final class FlowModule extends XposedModule {
                         return Boolean.TRUE;
                     }
                     if (dragResult == 3) {
-                        final Activity targetActivity = (Activity) chain.getThisObject();
                         final float tapRawX = activeDrag.pendingTapX();
                         final float tapRawY = activeDrag.pendingTapY();
                         schedule();
@@ -255,10 +274,32 @@ public final class FlowModule extends XposedModule {
                     }
                     int action = event.getActionMasked();
                     boolean needsWatch = glass != null && glass.hasLiveSceneNodes();
-                    if (needsWatch && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
-                        scrollWatchUntil = Math.max(scrollWatchUntil, now + 220);
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        touchDownX = event.getRawX();
+                        touchDownY = event.getRawY();
+                        touchDragged = false;
+                        touchInIgnoredChrome = composerTapDown || tabRowTouched;
+                    } else if (action == MotionEvent.ACTION_MOVE && !touchInIgnoredChrome) {
+                        if (!touchDragged) {
+                            float dx = event.getRawX() - touchDownX;
+                            float dy = event.getRawY() - touchDownY;
+                            float thresh = 4f * glassDensity();
+                            if (dx * dx + dy * dy >= thresh * thresh) {
+                                touchDragged = true;
+                            }
+                        }
+                        if (needsWatch && touchDragged) {
+                            scrollWatchUntil = Math.max(scrollWatchUntil, now + 220);
+                        }
+                    } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        if (needsWatch && touchDragged && !touchInIgnoredChrome) {
+                            scrollWatchUntil = Math.max(scrollWatchUntil, now + 220);
+                        }
+                        touchDragged = false;
+                        touchInIgnoredChrome = false;
                     }
-                    if (needsWatch || glassPress.animating(now) || tabBarDrag.animating(now)
+                    if ((needsWatch && now < scrollWatchUntil)
+                            || glassPress.animating(now) || tabBarDrag.animating(now)
                             || hostSelectorDrag.animating(now)) {
                         schedule();
                     }
@@ -268,6 +309,21 @@ public final class FlowModule extends XposedModule {
             });
         } catch (ReflectiveOperationException | RuntimeException error) {
             logOnce("Liquid glass touch observation unavailable", error);
+        }
+    }
+
+    private void performDragHaptic(Activity target, boolean confirm) {
+        if (target == null || target.isFinishing() || target.isDestroyed()) return;
+        View decor = target.getWindow() == null ? null : target.getWindow().getDecorView();
+        if (decor == null) return;
+        try {
+            int feedback = confirm
+                    ? (android.os.Build.VERSION.SDK_INT >= 30
+                            ? android.view.HapticFeedbackConstants.CONFIRM
+                            : android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                    : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            decor.performHapticFeedback(feedback);
+        } catch (Throwable ignored) {
         }
     }
 
@@ -344,11 +400,15 @@ public final class FlowModule extends XposedModule {
         hostSelectorDrag.reset();
         gravityTilt.stop();
         scrollWatchUntil = 0;
+        touchDragged = false;
+        touchInIgnoredChrome = false;
         aiActiveUntil = 0L;
         aiStartedAt = 0L;
         renderSession.pause();
         if (scheduled) {
             scheduled = false;
+            scheduledDelayed = false;
+            scheduledDueAtMs = 0L;
             try { Choreographer.getInstance().removeFrameCallback(vsync); }
             catch (RuntimeException ignored) {}
         }
@@ -467,8 +527,10 @@ public final class FlowModule extends XposedModule {
                         scrollWatchUntil = Math.max(scrollWatchUntil, SystemClock.uptimeMillis() + 260);
                         schedule();
                     }
+                    requestImeUpdate();
+                } else if (imeCompat || imeWindow.isActive()) {
+                    requestImeUpdate();
                 }
-                requestImeUpdate();
             };
             decor.getViewTreeObserver().addOnGlobalLayoutListener(imeListener);
         }
@@ -663,46 +725,69 @@ public final class FlowModule extends XposedModule {
         boolean aiRim = aiRimAnimating(now);
         boolean typingBurst = typingEffectsBurstAnimating(now);
         boolean typingBreath = !typingBurst && typingEffectsAnimating(now);
+        boolean tabSmooth = liquidGlassConfigured() && (tabBarDrag.animating(now) || hostSelectorDrag.animating(now));
         boolean interactive = liquidGlassConfigured()
-                && (glassPress.animating(now) || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
+                && (glassPress.animating(now) || tabSmooth
                         || now < scrollWatchUntil || gravityTilt.animating(now));
         boolean fullRate = highRefreshRate && ((enabled && strength > 0 && !staticWallpaper) || liquidGlassConfigured())
                 || (interactive && !performanceMode)
-                || typingBurst;
-        boolean pacedInteractive = (interactive && performanceMode && !highRefreshRate)
+                || typingBurst
+                || tabSmooth;
+        boolean pacedInteractive = (interactive && performanceMode && !highRefreshRate && !tabSmooth)
                 || ((aiRim || typingBreath) && !fullRate);
         boolean slowFlow = enabled && strength > 0 && !performanceMode && !staticWallpaper;
-        if (renderSession.isResumed() && versionOk && !scheduled
-                && (fullRate || pacedInteractive || slowFlow)
-                && (!nodes.isEmpty() || typingBurst || typingBreath || (glassFrameActive() && glass != null && glass.hasActiveSurfaces()))) {
-            scheduled = true;
-            try {
-                Choreographer.getInstance().postFrameCallback(vsync);
-            } catch (RuntimeException error) {
-                scheduled = false;
+        long delayMs = FramePacer.computeDelayMs(fullRate, pacedInteractive, slowFlow, now, lastFlowFrameMs);
+        if (delayMs < 0L || !renderSession.isResumed() || !versionOk) return;
+        boolean hasTargets = !nodes.isEmpty() || typingBurst || typingBreath
+                || (glassFrameActive() && glass != null && glass.hasActiveSurfaces());
+        if (!hasTargets) return;
+        if (scheduled) {
+            if (!FramePacer.shouldPreempt(scheduled, scheduledDelayed, scheduledDueAtMs, delayMs, now)) {
+                return;
             }
+            try { Choreographer.getInstance().removeFrameCallback(vsync); }
+            catch (RuntimeException ignored) {}
+            scheduled = false;
+            scheduledDelayed = false;
+            scheduledDueAtMs = 0L;
+        }
+        scheduled = true;
+        scheduledDelayed = delayMs > 0L;
+        scheduledDueAtMs = delayMs > 0L ? (now + delayMs) : now;
+        try {
+            if (delayMs > 0L) {
+                Choreographer.getInstance().postFrameCallbackDelayed(vsync, delayMs);
+            } else {
+                Choreographer.getInstance().postFrameCallback(vsync);
+            }
+        } catch (RuntimeException error) {
+            scheduled = false;
+            scheduledDelayed = false;
+            scheduledDueAtMs = 0L;
         }
     }
     private final Choreographer.FrameCallback vsync = new Choreographer.FrameCallback() {
         @Override public void doFrame(long frameTimeNanos) {
             scheduled = false;
+            scheduledDelayed = false;
+            scheduledDueAtMs = 0L;
             if (!renderSession.isResumed() || !versionOk) return;
             long now = SystemClock.uptimeMillis();
             boolean staticWallpaper = FlowRenderer.isGlobalStaticWallpaperActive();
             boolean aiRim = aiRimAnimating(now);
             boolean typingBurst = typingEffectsBurstAnimating(now);
             boolean typingBreath = !typingBurst && typingEffectsAnimating(now);
+            boolean tabSmooth = liquidGlassConfigured() && (tabBarDrag.animating(now) || hostSelectorDrag.animating(now));
             boolean interactive = liquidGlassConfigured()
-                    && (glassPress.animating(now) || tabBarDrag.animating(now) || hostSelectorDrag.animating(now)
+                    && (glassPress.animating(now) || tabSmooth
                             || now < scrollWatchUntil || gravityTilt.animating(now));
             boolean flowFullRate = highRefreshRate && ((enabled && strength > 0 && !staticWallpaper) || liquidGlassConfigured())
-                    || (interactive && !performanceMode);
-            boolean fullRate = flowFullRate || typingBurst;
-            boolean pacedInteractive = (interactive && performanceMode && !highRefreshRate)
+                    || (interactive && !performanceMode && !tabSmooth);
+            boolean fullRate = flowFullRate || typingBurst || tabSmooth;
+            boolean pacedInteractive = (interactive && performanceMode && !highRefreshRate && !tabSmooth)
                     || ((aiRim || typingBreath) && !fullRate);
             boolean slowFlow = enabled && strength > 0 && !performanceMode && !staticWallpaper;
-            long minIntervalMs = fullRate ? 0L : pacedInteractive ? 30L : 60L;
-            if (minIntervalMs > 0L && (pacedInteractive || slowFlow) && now - lastFlowFrameMs < minIntervalMs) {
+            if (FramePacer.shouldDeferFrame(fullRate, pacedInteractive, slowFlow, now, lastFlowFrameMs)) {
                 schedule();
                 return;
             }
@@ -710,9 +795,9 @@ public final class FlowModule extends XposedModule {
             if (scrollMoved) {
                 scrollWatchUntil = Math.max(scrollWatchUntil, now + 220);
                 interactive = true;
-                pacedInteractive = performanceMode && !highRefreshRate;
+                pacedInteractive = performanceMode && !highRefreshRate && !tabSmooth;
                 flowFullRate = flowFullRate || !performanceMode;
-                fullRate = flowFullRate || typingBurst;
+                fullRate = flowFullRate || typingBurst || tabSmooth;
             }
             if (!fullRate && !pacedInteractive && !slowFlow) {
                 return;
@@ -815,6 +900,36 @@ public final class FlowModule extends XposedModule {
             this.aiThinkingRimEnabled = aiThinkingRimEnabled;
             this.typingEffectsEnabled = typingEffectsEnabled;
         }
+
+        boolean sameAs(SettingsSnapshot o) {
+            return o != null
+                    && enabled == o.enabled
+                    && speed == o.speed
+                    && strength == o.strength
+                    && imeCompat == o.imeCompat
+                    && frostedEnabled == o.frostedEnabled
+                    && liquidGlassEnabled == o.liquidGlassEnabled
+                    && glassBlur == o.glassBlur
+                    && glassTint == o.glassTint
+                    && transparency == o.transparency
+                    && refraction == o.refraction
+                    && dispersion == o.dispersion
+                    && highlight == o.highlight
+                    && footerFrosted == o.footerFrosted
+                    && highRefreshRate == o.highRefreshRate
+                    && performanceMode == o.performanceMode
+                    && sensorTiltEnabled == o.sensorTiltEnabled
+                    && wallpaperBlur == o.wallpaperBlur
+                    && wallpaperVeil == o.wallpaperVeil
+                    && wallpaperVersion == o.wallpaperVersion
+                    && wallpaperDarkVersion == o.wallpaperDarkVersion
+                    && bubbleGlassEnabled == o.bubbleGlassEnabled
+                    && codeBlockGlassEnabled == o.codeBlockGlassEnabled
+                    && aiThinkingRimEnabled == o.aiThinkingRimEnabled
+                    && typingEffectsEnabled == o.typingEffectsEnabled
+                    && java.util.Objects.equals(bgMode, o.bgMode)
+                    && java.util.Objects.equals(flowTheme, o.flowTheme);
+        }
     }
 
     private void onResume(Activity a) {
@@ -878,9 +993,9 @@ public final class FlowModule extends XposedModule {
                     if (remote != null) {
                         saveLocalSettingsMirror(appContext, remote);
                         handler.post(() -> {
-                            applySettingsSnapshot(appContext, remote, true);
+                            boolean changed = applySettingsSnapshot(appContext, remote, true);
                             updateGravitySensor(appContext);
-                            if (renderSession.isResumed()) {
+                            if (changed && renderSession.isResumed()) {
                                 redraw();
                                 schedule();
                                 requestImeUpdate();
@@ -978,8 +1093,10 @@ public final class FlowModule extends XposedModule {
         return null;
     }
 
-    private void applySettingsSnapshot(Context context, SettingsSnapshot s, boolean remoteSynced) {
-        if (s == null) return;
+    private boolean applySettingsSnapshot(Context context, SettingsSnapshot s, boolean remoteSynced) {
+        if (s == null) return false;
+        boolean changed = lastAppliedSnapshot == null || !s.sameAs(lastAppliedSnapshot);
+        lastAppliedSnapshot = s;
         enabled = s.enabled;
         speed = s.speed;
         strength = s.strength;
@@ -1018,6 +1135,7 @@ public final class FlowModule extends XposedModule {
             aiStartedAt = 0L;
         }
         syncBackgroundVisuals(context, remoteSynced);
+        return changed;
     }
 
     private SettingsSnapshot readLocalSettingsMirror(Context context) {
@@ -1306,6 +1424,11 @@ public final class FlowModule extends XposedModule {
         catch(Throwable ignored){return false;}
     }
     void glassWake(){schedule();}
+    void noteProgrammaticScroll(long now) {
+        if (!liquidGlassConfigured()) return;
+        scrollWatchUntil = Math.max(scrollWatchUntil, now + 220L);
+        schedule();
+    }
     android.view.Window glassWindow() {
         Activity current = activity.get();
         return current == null ? null : current.getWindow();

@@ -45,6 +45,23 @@ public final class SidebarAndWallpaperCacheTest {
             ok(darkTint >= 138 && darkTint <= 212, "Dark sidebar veil stays legible and luminous at transparency=" + transparency);
         }
 
+        // 1b. Issue #3 root cause regression: closed/sliding sidebar & its child pills recorded off-screen
+        //     must project into valid on-screen viewport coordinates instead of getting culled to a blank GraphicsLayer.
+        float sidebarSampleX = GlassRenderer.sampleOffsetX(0f, 1050f, -1050f, 1272f, true);
+        ok(Math.abs(sidebarSampleX - 0f) < 0.01f, "Closed sidebar drawer projects to x=0 for full Flow/Wallpaper recording");
+        float slidingSidebarX = GlassRenderer.sampleOffsetX(0f, 1050f, -420f, 1272f, true);
+        ok(Math.abs(slidingSidebarX - 0f) < 0.01f, "Mid-swipe sidebar drawer keeps coherent x=0 sampling");
+        float closedPillX = GlassRenderer.sampleOffsetX(24f, 400f, -1050f, 1272f, false);
+        ok(24f + closedPillX >= 0f && 24f + closedPillX + 400f <= 1272f,
+                "Selected conversation pill inside closed sidebar projects inside viewport, got " + (24f + closedPillX));
+        float onScreenX = GlassRenderer.sampleOffsetX(0f, 300f, 120f, 1272f, false);
+        ok(Math.abs(onScreenX - 120f) < 0.01f, "On-screen controls preserve exact screen coordinates");
+        float partialScrollY = GlassRenderer.sampleOffsetY(0f, 300f, -120f, 2800f);
+        ok(Math.abs(partialScrollY - (-120f)) < 0.01f, "Partially visible scrolled cards preserve exact Y alignment");
+        float offScreenSheetY = GlassRenderer.sampleOffsetY(0f, 900f, 2800f, 2800f);
+        ok(offScreenSheetY >= 0f && offScreenSheetY + 900f <= 2800f,
+                "Off-screen bottom sheet projects inside viewport before sliding up");
+
         byte[] jpegA = encodeImage("jpeg", 0x3366ff);
         byte[] jpegB = encodeImage("jpeg", 0xcc2222);
         byte[] pngA = encodeImage("png", 0x22aa66);

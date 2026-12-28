@@ -303,11 +303,6 @@ final class LiquidGlassRenderer {
                  OpticsParams params, BackdropRecorder recorder, Path outline, long cacheEpoch,
                  float stripMinLeft, CacheValidator cacheValidator) {
         if (!canvas.isHardwareAccelerated() || rect.isEmpty() || recorder == null) return false;
-        if (viewportWidth > 0f && viewportHeight > 0f
-                && (rect.right <= 1f || rect.left >= viewportWidth - 1f
-                        || rect.bottom <= 1f || rect.top >= viewportHeight - 1f)) {
-            return true;
-        }
         float halfWidth = rect.width() * 0.5f;
         float halfHeight = rect.height() * 0.5f;
         if (halfWidth < 1f || halfHeight < 1f) return false;

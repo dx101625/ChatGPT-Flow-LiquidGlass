@@ -46,6 +46,45 @@ final class GlassRenderer {
         return Palette.clamp(Math.round(base * clampedScale), dark ? 138 : 144, dark ? 212 : 216);
     }
 
+    /**
+     * Projects off-screen Compose GraphicsLayer surfaces (such as a closed sidebar drawer or its child pills
+     * recorded at translationX = -drawerWidth before sliding in) into valid on-screen viewport coordinates so
+     * FlowRenderer / custom wallpaper sampling never produces a blank or out-of-bounds cached DisplayList.
+     */
+    static float sampleOffsetX(float rectLeft, float rectWidth, float nodeX, float viewportWidth, boolean sidebarDrawer) {
+        if (viewportWidth <= 0f || rectWidth <= 0f) return nodeX;
+        float screenLeft = rectLeft + nodeX;
+        float screenRight = screenLeft + rectWidth;
+        if (sidebarDrawer && screenLeft < 0f) {
+            return -rectLeft;
+        }
+        if (screenRight <= 1f) {
+            float shift = Math.min(viewportWidth, Math.max(rectWidth, viewportWidth * 0.84f));
+            float maxLeft = Math.max(0f, viewportWidth - rectWidth);
+            float clamped = Math.max(0f, Math.min(maxLeft, screenLeft + shift));
+            return clamped - rectLeft;
+        }
+        if (screenLeft >= viewportWidth - 1f) {
+            float maxLeft = Math.max(0f, viewportWidth - rectWidth);
+            return maxLeft - rectLeft;
+        }
+        return nodeX;
+    }
+
+    static float sampleOffsetY(float rectTop, float rectHeight, float nodeY, float viewportHeight) {
+        if (viewportHeight <= 0f || rectHeight <= 0f) return nodeY;
+        float screenTop = rectTop + nodeY;
+        float screenBottom = screenTop + rectHeight;
+        if (screenBottom <= 1f) {
+            return -rectTop;
+        }
+        if (screenTop >= viewportHeight - 1f) {
+            float maxTop = Math.max(0f, viewportHeight - rectHeight);
+            return maxTop - rectTop;
+        }
+        return nodeY;
+    }
+
     boolean drawFaded(Canvas canvas, RectF bounds, Paint mask, float nodeX, float nodeY,
                       FlowRenderer backdrop, float viewportWidth, float viewportHeight, int base,
                       int speed, int strength, long frameTime, float density, int blurDp, int opacity) throws Exception {
@@ -159,11 +198,13 @@ final class GlassRenderer {
             }
         }
 
+        float sampleX = sampleOffsetX(rect.left, rect.width(), nodeX, viewportWidth, sidebarDrawer);
+        float sampleY = sampleOffsetY(rect.top, rect.height(), nodeY, viewportHeight);
         shape.set(rect);
-        shape.offset(nodeX, nodeY);
+        shape.offset(sampleX, sampleY);
         boolean rounded = outline != null || rx > 0 || ry > 0;
         if (outline != null) {
-            outline.offset(nodeX, nodeY, path);
+            outline.offset(sampleX, sampleY, path);
         } else if (rounded) {
             path.rewind();
             path.addRoundRect(shape, rx, ry, Path.Direction.CW);
@@ -171,7 +212,7 @@ final class GlassRenderer {
 
         int save = canvas.save();
         try {
-            canvas.translate(-nodeX, -nodeY);
+            canvas.translate(-sampleX, -sampleY);
             boolean modeTrack = GlassPolicy.modeTrack(liquidRole, shape.width(), shape.height(), density);
             boolean composer = GlassPolicy.composerLens(liquidRole, shape.width(), shape.height(), density);
             boolean pill = GlassPolicy.pillLens(liquidRole, shape.width(), shape.height(), density);
@@ -250,14 +291,23 @@ final class GlassRenderer {
                     p.rimStrength = 1.08f * rimScale;
                     p.innerShadow = dark ? 1.08f : 0.92f;
                 } else if (selector) {
+                    // Unified 4D Liquid Glass for both resting active tab and dragging droplet:
+                    // At rest (pressure=0), keep a luminous raised crystal sheen so the active tab is unmistakably
+                    // legible in both light & dark modes without looking like a flat white slab; as the finger
+                    // presses & drags (pressure->1), smoothly liquefy into an ultra-clear refractive water droplet.
+                    float dragClear = Math.max(0f, Math.min(1f, pressure));
+                    float restOp = dark ? 0.28f : 0.26f;
+                    int restTintA = dark ? 0x2c : 0x38;
+                    int dragTintA = dark ? 0x0e : 0x08;
+                    int mixTintA = Math.round(restTintA + (dragTintA - restTintA) * dragClear);
                     p.bevel = Math.min(shortSide * 0.45f, density * (9f + 7f * refScale));
-                    p.refractAmount = density * 18f * refScale;
-                    p.dispersion = 0.44f * dispScale;
+                    p.refractAmount = density * (17.5f + 2.5f * dragClear) * refScale;
+                    p.dispersion = (0.40f + 0.06f * dragClear) * dispScale;
                     p.blurPx = 0f;
-                    p.materialOpacity = 0f;
-                    p.tint = dark ? 0x0affffff : 0x06ffffff;
-                    p.rimStrength = 1.14f * rimScale;
-                    p.innerShadow = 1.05f;
+                    p.materialOpacity = restOp * (1f - dragClear * 0.92f);
+                    p.tint = (mixTintA << 24) | 0x00ffffff;
+                    p.rimStrength = (1.18f + 0.06f * dragClear) * rimScale;
+                    p.innerShadow = dark ? 1.08f : 1.12f;
                 } else if (modeTrack) {
                     p.bevel = Math.min(shortSide * 0.35f, density * 11f);
                     p.refractAmount = density * 10f * refScale;

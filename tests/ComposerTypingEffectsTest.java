@@ -71,7 +71,35 @@ public final class ComposerTypingEffectsTest {
         }
         check(fx.activeJellyCount(t) <= 3, "rapid typing keeps active jelly spans bounded to <= 3");
 
-        // 9. Idle blur/dismissal fades out cursor and returns to 0fps sleep
+        // 9. Pure mid-text caret tap & teardrop handle drag (textChanged=false, no Activity touch needed):
+        //    must NEVER spawn delete particles or jelly spans, glides briskly within <= 96ms, and snaps on drag.
+        t += 500L;
+        for (int i = 0; i < 20; i++) fx.step(t - 320L + i * 16L);
+        fx.step(t);
+        float beforeTapX = fx.currentCursorX();
+        fx.observeCursor(120f, 40f, 96f, d, false, t, false, 0);
+        check(fx.activeParticleCount(t) == 0, "pure caret tap left must not spawn delete particles");
+        check(fx.activeJellyCount(t) == 0, "pure caret tap must clear/suppress jelly spans");
+        // Immediate same-frame step should not leap from stale dt after idle
+        fx.step(t);
+        check(Math.abs(fx.currentCursorX() - beforeTapX) < 0.01f, "first-frame draw must not jump on stale dt");
+        // Crisp 120Hz glide settles almost completely within 96ms (no 380ms stall)
+        for (int i = 1; i <= 12; i++) fx.step(t + i * 8L);
+        check(Math.abs(fx.currentCursorX() - 120f) < 6f,
+                "fast caret glide should converge within 96ms, got " + fx.currentCursorX());
+        // Continuous cursor-handle drag snaps 1:1 with zero particles/jelly even moving rightward or leftward
+        t += 120L;
+        fx.observeCursor(168f, 40f, 96f, d, false, t, false, 0);
+        check(Math.abs(fx.currentCursorX() - 168f) < 0.01f, "continuous handle drag should snap 1:1 to handle");
+        check(fx.activeJellyCount(t) == 0 && fx.activeParticleCount(t) == 0,
+                "dragging cursor handle must not trigger jelly or delete particles");
+
+        // 10. Real insertion in the middle of text (textChanged=true, textDelta=+1) still triggers jelly cleanly
+        t += 220L;
+        fx.observeCursor(210f, 40f, 96f, d, false, t, true, 1);
+        check(fx.activeJellyCount(t) == 1, "inserting text in middle should still spawn jelly span");
+
+        // 11. Idle blur/dismissal fades out cursor and returns to 0fps sleep
         long idleEnd = t + 1800L;
         fx.step(idleEnd);
         check(!fx.needsFrame(idleEnd), "idle cursor after timeout must return to 0fps");

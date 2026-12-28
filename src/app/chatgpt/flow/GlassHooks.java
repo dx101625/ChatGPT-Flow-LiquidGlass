@@ -139,6 +139,7 @@ final class GlassHooks {
     private final ArrayList<WeakReference<Object>> scrollStates=new ArrayList<>();
     private Method scrollStart, scrollEnd;
     private float lastScrollSignature = Float.NaN;
+    private boolean pendingScrollMoved;
     private final Map<Object,long[]> composerShadowColors=new WeakHashMap<>();
     private Method ambientShadow, spotShadow;
     private boolean loggedComposerShadow;
@@ -155,6 +156,12 @@ final class GlassHooks {
     private final Paint restingPillStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF restingPillInset = new RectF();
     private final float[] tempSidebarBounds = new float[2];
+    private final float[] tempSlotLefts = new float[8];
+    private final float[] tempSlotRights = new float[8];
+    private WeakReference<Object> tabSlotCacheNodeRef = new WeakReference<>(null);
+    private float tabSlotCacheX = Float.NaN, tabSlotCacheW = Float.NaN;
+    private WeakReference<Object> hostSlotCacheNodeRef = new WeakReference<>(null);
+    private float hostSlotCacheX = Float.NaN, hostSlotCacheW = Float.NaN;
     private Object selectedConversationCallback;
     private Field tagField;
     private FlowRenderer backdrop;
@@ -166,6 +173,8 @@ final class GlassHooks {
     private WeakReference<Object> hostSelectorNodeRef = new WeakReference<>(null);
     private WeakReference<Object> tabBarPillNodeRef = new WeakReference<>(null);
     private WeakReference<Object> composerNodeRef = new WeakReference<>(null);
+    private WeakReference<Object> pressedNodeRef = new WeakReference<>(null);
+    private final RectF lastComposerScreenBounds = new RectF();
     private WeakReference<Object> sidebarNodeRef = new WeakReference<>(null);
     private WeakReference<Object> sidebarCoordRef = new WeakReference<>(null);
     private WeakReference<View> backdropViewRef = new WeakReference<>(null);
@@ -187,6 +196,13 @@ final class GlassHooks {
     private final float[] tempScrollOrigin = new float[2];
     private boolean layoutScrollTracked;
     private float lastLayoutScrollX, lastLayoutScrollY;
+    private boolean textSignatureTracked;
+    private boolean layoutDrewSinceLastCursor;
+    private int lastTextLen;
+    private int lastTextHash;
+    private int lastTextEditDelta;
+    private long lastTextEditSeq;
+    private long lastCursorConsumedTextEditSeq;
     private final Map<Object, Float> streamingTextHeights = new WeakHashMap<>();
     private final Paint aiRimOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint aiRimInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -647,10 +663,9 @@ final class GlassHooks {
                                 && rect.height()>=24f*density && rect.height()<=72f*density
                                 && rx>=8f*density){
                             // MainTabBar animated selected pill (Loov0 / Ltmu0):
-                            // - At rest: replace ChatGPT's opaque light-gray/white fill with a soft translucent
-                            //   luminous glass capsule (zero extra AGSL pass -> 0fps idle power, shows Flow cleanly).
-                            // - While pressing / dragging horizontally / switching tabs: morph into a magnified iOS 26
-                            //   crystal-clear Liquid Glass water droplet following the finger smoothly across tabs!
+                            // Always render with the unified 4D AGSL Liquid Glass lens (cached at 0fps when resting,
+                            // seamlessly magnifying & stretching into a 120Hz droplet when dragging or switching)
+                            // so there is zero white-pill visual discontinuity between resting and sliding states.
                             track(c.node);
                             tabBarPillNodeRef = new WeakReference<>(c.node);
                             ensureBackdrop(c);
@@ -660,19 +675,27 @@ final class GlassHooks {
                             float nativeScreenCx=originX+c.x+rect.centerX();
                             float nativeScreenCy=originY+c.y+rect.centerY();
                             tabDrag.observeNativePill(nativeScreenCx,nativeScreenCy,rect.width(),rect.height(),density,now);
-                            float morph=tabDrag.liquidMorph(now);
-                            if(morph>0.02f && module.liquidGlassConfigured() && ready(GlassPolicy.SELECTED_TAB)){
-                                float dropletScreenCx=tabDrag.currentDropletScreenX(nativeScreenCx,now);
-                                float localCx=dropletScreenCx-originX-c.x;
-                                float localCy=rect.centerY();
-                                float halfW=rect.width()*0.5f*(1f+0.14f*morph);
-                                float halfH=rect.height()*0.5f*(1f+0.12f*morph);
-                                RectF dropletRect=tempDropletRect;
-                                dropletRect.set(localCx-halfW,localCy-halfH,localCx+halfW,localCy+halfH);
+                            if(module.liquidGlassConfigured() && ready(GlassPolicy.SELECTED_TAB)){
+                                float morph=tabDrag.liquidMorph(now);
+                                RectF targetRect=rect;
+                                float targetRx=Math.min(rx,rect.height()*0.5f), targetRy=targetRx;
+                                if(morph>0.02f){
+                                    float dropletScreenCx=tabDrag.currentDropletScreenX(nativeScreenCx,now);
+                                    float dropletW=tabDrag.currentDropletWidth(rect.width(),density,now);
+                                    float vSquash=tabDrag.currentVerticalSquash(density);
+                                    float localCx=dropletScreenCx-originX-c.x;
+                                    float localCy=rect.centerY();
+                                    float halfW=dropletW*0.5f*(1f+0.13f*morph);
+                                    float halfH=rect.height()*0.5f*(1f+0.11f*morph)*vSquash;
+                                    tempDropletRect.set(localCx-halfW,localCy-halfH,localCx+halfW,localCy+halfH);
+                                    targetRect=tempDropletRect;
+                                    targetRx=halfH;
+                                    targetRy=halfH;
+                                }
                                 int prevKind=c.kind;
                                 c.kind=GlassPolicy.SELECTED_TAB;
                                 try{
-                                    handled=drawSurface(c,(Canvas)nativeCanvas.get(chain.getThisObject()),dropletRect,halfH,halfH,p.getColor(),true);
+                                    handled=drawSurface(c,(Canvas)nativeCanvas.get(chain.getThisObject()),targetRect,targetRx,targetRy,p.getColor(),true);
                                 }finally{
                                     c.kind=prevKind;
                                 }
@@ -712,6 +735,9 @@ final class GlassHooks {
                                 if(hostSelectorNodeRef.get()!=c.node){
                                     hostDrag.reset();
                                     hostSelectorNodeRef=new WeakReference<>(c.node);
+                                    hostSlotCacheNodeRef.clear();
+                                    hostSlotCacheX=Float.NaN;
+                                    hostSlotCacheW=Float.NaN;
                                 }
                                 float dockLeft=originX+c.x;
                                 float dockRight=dockLeft+c.width;
@@ -720,6 +746,7 @@ final class GlassHooks {
                                     dockRight=Math.min(originX+viewportWidth,dockRight);
                                 }
                                 hostDrag.updateDockBounds(dockLeft,originY+c.y,dockRight,originY+c.y+c.height);
+                                syncRowSlots(c.coordinator,originX+c.x,c.width,c.height,density,hostDrag,true);
                                 float nativeScreenCx=originX+c.x+rect.centerX();
                                 float nativeScreenCy=originY+c.y+rect.centerY();
                                 hostDrag.observeNativePill(nativeScreenCx,nativeScreenCy,rect.width(),rect.height(),density,now);
@@ -730,17 +757,19 @@ final class GlassHooks {
                                     if(morph>0.02f && module.liquidGlassConfigured()){
                                         float dropletScreenCx=hostDrag.currentDropletScreenX(nativeScreenCx,now);
                                         float dropletW=hostDrag.currentDropletWidth(rect.width(),density,now);
+                                        float vSquash=hostDrag.currentVerticalSquash(density);
                                         float localCx=dropletScreenCx-originX-c.x;
                                         float localCy=rect.centerY();
-                                        float halfW=dropletW*0.5f*(1f+0.08f*morph);
-                                        float halfH=rect.height()*0.5f*(1f+0.11f*morph);
+                                        float halfW=dropletW*0.5f*(1f+0.09f*morph);
+                                        float halfH=rect.height()*0.5f*(1f+0.11f*morph)*vSquash;
                                         float maxHalfH=Math.max(rect.height()*0.5f,c.height*0.5f-1.5f*density);
                                         if(halfH>maxHalfH)halfH=maxHalfH;
-                                        float padX=2f*density;
-                                        if(c.width>padX*2f+8f*density){
-                                            if(halfW*2f>c.width-padX*2f)halfW=(c.width-padX*2f)*0.5f;
-                                            if(localCx-halfW<padX)localCx=padX+halfW;
-                                            if(localCx+halfW>c.width-padX)localCx=c.width-padX-halfW;
+                                        // Allow soft rubber-band overshoot at the ends while keeping the capsule inside safe bounds.
+                                        float overshootAllow=hostDrag.isDragging()?10f*density:2f*density;
+                                        if(c.width>12f*density){
+                                            if(halfW*2f>c.width-4f*density)halfW=(c.width-4f*density)*0.5f;
+                                            if(localCx-halfW<-overshootAllow)localCx=-overshootAllow+halfW;
+                                            if(localCx+halfW>c.width+overshootAllow)localCx=c.width+overshootAllow-halfW;
                                         }
                                         tempDropletRect.set(localCx-halfW,localCy-halfH,localCx+halfW,localCy+halfH);
                                         targetRect=tempDropletRect;
@@ -863,6 +892,7 @@ final class GlassHooks {
                                 }
                                 tabDrag.updateDockBounds(originX+c.x+dockRect.left,originY+c.y+dockRect.top,
                                         originX+c.x+dockRect.right,originY+c.y+dockRect.bottom);
+                                syncRowSlots(c.coordinator,originX+c.x,w,h,d,tabDrag,false);
                                 float dockRadius=dockH*0.5f;
                                 Canvas canvas=canvas(scope);
                                 int prevKind=c.kind;
@@ -1099,6 +1129,113 @@ final class GlassHooks {
         } catch (Throwable error) {
             module.glassError("Cannot install sidebar selected conversation hook", error);
         }
+    }
+
+    /**
+     * Collects real screen-space horizontal bounds of each tab/option slot in a horizontal Compose Row
+     * (bottom MainTabBar dock or unequal-width top PillTabRow / CodexRemoteHomeHostSelector), cached by
+     * LayoutNode + geometry so 120Hz dragging incurs zero reflection work.
+     */
+    private void syncRowSlots(Object coord, float rowScreenX, float rowW, float rowH,
+                              float density, TabBarDragState drag, boolean hostRow) {
+        if (coord == null || drag == null || layoutChildren == null
+                || layoutOuterCoordinator == null || coordinatorSize == null) {
+            return;
+        }
+        try {
+            Object ln = layout.get(coord);
+            if (ln == null) return;
+            if (hostRow) {
+                if (hostSlotCacheNodeRef.get() == ln
+                        && Math.abs(hostSlotCacheX - rowScreenX) < 1f
+                        && Math.abs(hostSlotCacheW - rowW) < 1f
+                        && drag.slotCount() >= 2) {
+                    return;
+                }
+            } else {
+                if (tabSlotCacheNodeRef.get() == ln
+                        && Math.abs(tabSlotCacheX - rowScreenX) < 1f
+                        && Math.abs(tabSlotCacheW - rowW) < 1f
+                        && drag.slotCount() >= 2) {
+                    return;
+                }
+            }
+            int count = extractRowSlotBounds(ln, rowW, rowH, density, 0);
+            if (count < 2 && hostRow) {
+                Object parentLn = parent.invoke(ln);
+                if (parentLn != null) {
+                    count = extractRowSlotBounds(parentLn, rowW, rowH, density, 0);
+                }
+            }
+            if (count >= 2) {
+                drag.updateSlots(tempSlotLefts, tempSlotRights, count);
+                if (hostRow) {
+                    hostSlotCacheNodeRef = new WeakReference<>(ln);
+                    hostSlotCacheX = rowScreenX;
+                    hostSlotCacheW = rowW;
+                } else {
+                    tabSlotCacheNodeRef = new WeakReference<>(ln);
+                    tabSlotCacheX = rowScreenX;
+                    tabSlotCacheW = rowW;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private int extractRowSlotBounds(Object container, float rowW, float rowH, float density, int depth) throws Exception {
+        if (container == null || depth > 3) return 0;
+        Object raw = layoutChildren.invoke(container);
+        if (!(raw instanceof java.util.List<?>)) return 0;
+        java.util.List<?> children = (java.util.List<?>) raw;
+        if (children.isEmpty()) return 0;
+        if (children.size() == 1) {
+            return extractRowSlotBounds(children.get(0), rowW, rowH, density, depth + 1);
+        }
+        int found = 0;
+        float minW = 24f * density;
+        float maxW = Math.max(rowW * 0.90f, 360f * density);
+        float minH = 18f * density;
+        float maxH = rowH + 20f * density;
+        int limit = Math.min(children.size(), 12);
+        for (int i = 0; i < limit && found < tempSlotLefts.length; i++) {
+            Object child = children.get(i);
+            if (child == null) continue;
+            Object mods = modifiers.get(child);
+            if (mods != null && inspectSpacer != null
+                    && Boolean.TRUE.equals(fold.invoke(mods, Boolean.FALSE, inspectSpacer))) {
+                continue;
+            }
+            Object cCoord = layoutOuterCoordinator.invoke(child);
+            if (cCoord == null) continue;
+            long packed = (Long) coordinatorSize.invoke(cCoord);
+            int cw = (int) (packed >>> 32);
+            int ch = (int) packed;
+            if (cw < minW || cw > maxW || ch < minH || ch > maxH) continue;
+            float[] pos = screenPosition(cCoord);
+            float l = pos[0];
+            float r = l + cw;
+            // Skip duplicate/overlapping indicator nodes that share nearly identical horizontal bounds
+            boolean duplicate = false;
+            for (int j = 0; j < found; j++) {
+                float overlap = Math.min(r, tempSlotRights[j]) - Math.max(l, tempSlotLefts[j]);
+                if (overlap > Math.min(cw, tempSlotRights[j] - tempSlotLefts[j]) * 0.65f) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            tempSlotLefts[found] = l;
+            tempSlotRights[found] = r;
+            found++;
+        }
+        if (found >= 2) return found;
+        // Handle Box(background, Row(tabs...)) wrappers where one child is the real horizontal tab Row
+        for (int i = 0; i < limit; i++) {
+            int sub = extractRowSlotBounds(children.get(i), rowW, rowH, density, depth + 1);
+            if (sub >= 2) return sub;
+        }
+        return 0;
     }
 
     /** Recursively collects horizontal [minLeft, maxRight] of visible non-Spacer leaf nodes inside a sidebar row. */
@@ -1455,6 +1592,9 @@ final class GlassHooks {
                 } else if ((footer || top || settings || sidebar) && module.liquidGlassConfigured()
                         && sceneBackdrop != null && !sceneBackdrop.isRecording()) {
                     sceneBackdrop.invalidateFrame();
+                    if (detectScrollMotion()) {
+                        module.noteProgrammaticScroll(SystemClock.uptimeMillis());
+                    }
                 }
                 // This node adds an elevatedContentGradient outside its content bounds.
                 // Scrolling changes the gradient's alpha even while the IME is hidden.
@@ -1475,7 +1615,7 @@ final class GlassHooks {
         scrollStates.add(new WeakReference<>(scroll));
     }
 
-    boolean pollScrollMotion() {
+    private boolean detectScrollMotion() {
         if (scrollStart == null || scrollEnd == null || scrollStates.isEmpty()) return false;
         float sum = 0f;
         boolean any = false;
@@ -1498,9 +1638,16 @@ final class GlassHooks {
         boolean moved = !Float.isNaN(lastScrollSignature) && Math.abs(sum - lastScrollSignature) > 0.25f;
         lastScrollSignature = sum;
         if (moved) {
+            pendingScrollMoved = true;
             if (sceneBackdrop != null) sceneBackdrop.invalidateFrame();
             windowBackdrop.invalidate();
         }
+        return moved;
+    }
+
+    boolean pollScrollMotion() {
+        boolean moved = detectScrollMotion() || pendingScrollMoved;
+        pendingScrollMoved = false;
         return moved;
     }
 
@@ -2068,9 +2215,15 @@ final class GlassHooks {
         Object owner=layoutOwner.get(node);
         if(!(owner instanceof View))return false;
         View cursor=(View)owner;
+        float minMenuSize = 72f * module.glassDensity();
         for(int i=0;i<14 && cursor!=null;i++){
             String name=cursor.getClass().getName().toLowerCase(java.util.Locale.ROOT);
-            if(name.contains("popuplayout") || name.contains("popupdecorview") || name.contains("dialoglayout"))return true;
+            if(name.contains("popuplayout") || name.contains("popupdecorview") || name.contains("dialoglayout")){
+                // Ignore tiny Compose CursorHandle / SelectionHandle popups so dragging the teardrop never enters MENU paths.
+                int vw = cursor.getWidth(), vh = cursor.getHeight();
+                if (vw > 0 && vh > 0 && vw < minMenuSize && vh < minMenuSize) return false;
+                return true;
+            }
             for(NativePopup popup:popups.values())if(popup.content.get()==cursor)return true;
             ViewParent parent=cursor.getParent();cursor=parent instanceof View?(View)parent:null;
         }
@@ -2142,8 +2295,13 @@ final class GlassHooks {
         GravityTilt gravity = module.gravityTilt();
         float screenLeft = originX + c.x + rect.left;
         float screenTop = originY + c.y + rect.top;
+        // Never warp/re-rasterize the text composer on taps so placing or dragging the cursor stays 120Hz.
         boolean pressed = liquidRole != GlassPolicy.NONE && liquidRole != GlassPolicy.TAB_BAR
+                && liquidRole != GlassPolicy.INPUT
                 && touch.hits(screenLeft, screenTop, rect.width(), rect.height());
+        if (pressed && c.node != null) {
+            pressedNodeRef = new WeakReference<>(c.node);
+        }
         long time = SystemClock.uptimeMillis();
         float press = pressed ? touch.amount(time) : 0f;
         float tilt = gravity.tiltX();
@@ -2195,7 +2353,7 @@ final class GlassHooks {
             // 5. Dot/Calpico room top-bar buttons & name pill, plus bottom search bars (搜索插件/搜索项目/搜索任务/搜索设置)
             //    so scrolled list text never refracts behind search placeholders or icons.
             final boolean includeBody = !autoMode && GlassPolicy.includeSceneBody(
-                    liquidRole, sidebarDrawer, inSettings, compactMenuControl, c.inDotRoom || c.inSearchBar);
+                    liquidRole, sidebarDrawer, inSettings, compactMenuControl, c.inDotRoom || c.inSearchBar || c.sidebar);
             if (c.node != null) {
                 if (includeBody) liveSceneNodes.put(c.node, Boolean.TRUE);
                 else liveSceneNodes.remove(c.node);
@@ -2230,11 +2388,10 @@ final class GlassHooks {
         long cacheEpoch = (liquidRole != GlassPolicy.NONE && !activeMotion && c.node != null && !liveSceneSurface)
                 ? 1L : 0L;
         LiquidGlassRenderer.CacheValidator liveValidator = null;
-        if (liveSceneSurface && sceneBackdrop != null && !pressed
-                && liquidRole != GlassPolicy.SELECTED_TAB
-                && (liquidRole == GlassPolicy.TAB_BAR || liquidRole == GlassPolicy.BUTTON
-                        || liquidRole == GlassPolicy.PILL || liquidRole == GlassPolicy.SWITCH
-                        || liquidRole == GlassPolicy.VOICE)) {
+        if (liveSceneSurface && sceneBackdrop != null && !activeMotion
+                && (liquidRole == GlassPolicy.TAB_BAR || liquidRole == GlassPolicy.SELECTED_TAB
+                        || liquidRole == GlassPolicy.BUTTON || liquidRole == GlassPolicy.PILL
+                        || liquidRole == GlassPolicy.SWITCH || liquidRole == GlassPolicy.VOICE)) {
             final Object coordForCache = c.coordinator;
             liveValidator = () -> sceneBackdrop.liveCacheEpoch(coordForCache, viewportWidth, viewportHeight, base, frameTime);
         }
@@ -2245,6 +2402,7 @@ final class GlassHooks {
         if (drawn && currentLayoutNode != null) {
             if (composer) {
                 composerNodeRef = new WeakReference<>(c.node);
+                lastComposerScreenBounds.set(screenLeft, screenTop, screenLeft + rect.width(), screenTop + rect.height());
                 c.composerPainted = new RectF(rect);
                 c.composerPainted.offset(c.x, c.y);
                 composerOwner.composerPainted = c.composerPainted;
@@ -2450,6 +2608,12 @@ final class GlassHooks {
         Object node = composerNodeRef.get();
         return node != null && module.glassNodeAttached(node);
     }
+    boolean isTouchInComposer(float rawX, float rawY) {
+        if (lastComposerScreenBounds.isEmpty() || !composerAttached()) return false;
+        float pad = 12f * module.glassDensity();
+        return rawX >= lastComposerScreenBounds.left - pad && rawX <= lastComposerScreenBounds.right + pad
+                && rawY >= lastComposerScreenBounds.top - pad && rawY <= lastComposerScreenBounds.bottom + pad;
+    }
     boolean hasActiveSurfaces(){
         if(backdrop==null)return false;
         for(NativePopup popup:popups.values()){PopupWindow w=popup.window.get();if(w!=null && w.isShowing())return true;}
@@ -2478,25 +2642,40 @@ final class GlassHooks {
 
     void frame(long time,boolean flowMoved,boolean scrollMoved){
         frameTime=time;
-        boolean activeDrag=module.isActiveDrag();
         boolean tabAnimating=module.tabBarDrag().animating(time) || module.hostSelectorDrag().animating(time);
         boolean pressAnimating=!tabAnimating && module.glassPress().animating(time);
-        boolean fullInvalidation=flowMoved || !module.performanceMode() || pressAnimating;
-        if(fullInvalidation || scrollMoved || activeDrag){
-            if(sceneBackdrop!=null && (fullInvalidation || scrollMoved || activeDrag)) {
+        boolean fullInvalidation=flowMoved || !module.performanceMode();
+        if(fullInvalidation || scrollMoved){
+            if(sceneBackdrop!=null) {
                 sceneBackdrop.invalidateFrame();
             }
             invalidateNodes(fullInvalidation);
         } else {
-            if (module.tabBarDrag().animating(time)) invalidateSingleNode(tabBarPillNodeRef);
-            if (module.hostSelectorDrag().animating(time)) invalidateSingleNode(hostSelectorNodeRef);
-            if (module.aiRimAnimating(time)) invalidateSingleNode(composerNodeRef);
-            if (module.typingEffectsEnabled() && typingEffects.needsFrame(time)) {
-                Object overlayNode = typingOverlayNodeRef.get();
-                Object textNode = typingTextNodeRef.get();
-                if (overlayNode != null) invalidateSingleNode(typingOverlayNodeRef);
-                if (textNode != null && textNode != overlayNode) invalidateSingleNode(typingTextNodeRef);
+            if (pressAnimating) {
+                // Pressing a button/pill never alters the chat body; avoid nuking SceneBackdrop
+                // and invalidate only the pressed surface (or live interactive chrome before first hit).
+                Object pressedNode = pressedNodeRef.get();
+                if (pressedNode != null && module.glassNodeAttached(pressedNode)) {
+                    invalidateSingleNode(pressedNodeRef);
+                } else {
+                    invalidateNodes(false);
+                }
+            } else {
+                pressedNodeRef.clear();
             }
+            if (module.aiRimAnimating(time)) invalidateSingleNode(composerNodeRef);
+        }
+        // Always drive tab-bar / top-pill drag droplets at 120Hz directly on their pill nodes without
+        // invalidating SceneBackdrop or unrelated screen controls (dragging a pill never scrolls chat body).
+        if (module.tabBarDrag().animating(time)) invalidateSingleNode(tabBarPillNodeRef);
+        if (module.hostSelectorDrag().animating(time)) invalidateSingleNode(hostSelectorNodeRef);
+        // Always drive typing overlay & text nodes regardless of flowMoved / scrollMoved / pressAnimating / performanceMode
+        // so tapping mid-text or dragging the cursor handle never stalls behind unrelated invalidation branches.
+        if (module.typingEffectsEnabled() && typingEffects.needsFrame(time)) {
+            Object overlayNode = typingOverlayNodeRef.get();
+            Object textNode = typingTextNodeRef.get();
+            if (overlayNode != null) invalidateSingleNode(typingOverlayNodeRef);
+            if (textNode != null && textNode != overlayNode) invalidateSingleNode(typingTextNodeRef);
         }
         for(NativePopup popup:popups.values())if(popup.material!=null)popup.material.invalidateSelf();
     }
@@ -2514,6 +2693,10 @@ final class GlassHooks {
     }
     void noteTypingTouch(long now) {
         typingEffects.noteTouchInteraction(now);
+    }
+
+    void clearPressedNode() {
+        pressedNodeRef.clear();
     }
 
     private android.graphics.Matrix acquireTypingEntryMatrix(int slot) {
@@ -2546,6 +2729,12 @@ final class GlassHooks {
         Object oldOverlay = typingOverlayNodeRef.get();
         typingEffects.reset();
         layoutScrollTracked = false;
+        textSignatureTracked = false;
+        layoutDrewSinceLastCursor = false;
+        lastTextLen = 0;
+        lastTextHash = 0;
+        lastTextEditDelta = 0;
+        lastCursorConsumedTextEditSeq = lastTextEditSeq;
         typingTextNodeRef.clear();
         typingOverlayNodeRef.clear();
         typingOverlayCoordRef.clear();
@@ -2616,10 +2805,30 @@ final class GlassHooks {
             // Switched to a different input field: reset physics so old node coordinates never mix
             typingEffects.reset();
             layoutScrollTracked = false;
+            textSignatureTracked = false;
+            layoutDrewSinceLastCursor = false;
+            lastTextLen = 0;
+            lastTextHash = 0;
+            lastTextEditDelta = 0;
+            lastCursorConsumedTextEditSeq = lastTextEditSeq;
             invalidateNodeNowAndNextFrame(prevOverlay);
         }
         long now = SystemClock.uptimeMillis();
-        typingEffects.observeCursor(nodeCx, nodeTop, nodeBottom, density, Palette.isDark(base), now);
+        if (textSignatureTracked && !layoutDrewSinceLastCursor && lastTextLen > 0
+                && nodeCx <= 2.5f * density && !typingEffects.isRecentlyTouched(now)) {
+            // Compose may skip Layout.draw after deleting the final character to empty "";
+            // reset signature so both the final delete burst and immediately retyping the same char work.
+            lastTextEditDelta = -lastTextLen;
+            lastTextLen = 0;
+            lastTextHash = 0;
+            lastTextEditSeq++;
+        }
+        layoutDrewSinceLastCursor = false;
+        boolean textChanged = !textSignatureTracked || (lastTextEditSeq != lastCursorConsumedTextEditSeq);
+        int textDelta = (textSignatureTracked && textChanged) ? lastTextEditDelta : 0;
+        lastCursorConsumedTextEditSeq = lastTextEditSeq;
+        typingEffects.observeCursor(nodeCx, nodeTop, nodeBottom, density, Palette.isDark(base), now,
+                textChanged, textDelta);
         if (c.node != null) {
             typingTextNodeRef = new WeakReference<>(c.node);
             // Anchor directly on the active text node + coordinator so layout expansion never shifts or ghosts the caret
@@ -2696,6 +2905,28 @@ final class GlassHooks {
                 if (anchor == null || anchor.typingEntryMatrix == null) return chain.proceed();
 
                 long now = SystemClock.uptimeMillis();
+                // Track text length & lightweight rolling hash (zero allocation) so pure caret moves
+                // (tap mid-text, dragging PopupLayout teardrop handle, spacebar swipe) never trigger fake edits.
+                CharSequence cs = textLayout.getText();
+                if (cs != null) {
+                    layoutDrewSinceLastCursor = true;
+                    int len = cs.length();
+                    int hash = hashCharSequence(cs, len);
+                    if (!textSignatureTracked) {
+                        textSignatureTracked = true;
+                        lastTextLen = len;
+                        lastTextHash = hash;
+                        if (len > 0) {
+                            lastTextEditDelta = len;
+                            lastTextEditSeq++;
+                        }
+                    } else if (len != lastTextLen || hash != lastTextHash) {
+                        lastTextEditDelta = len - lastTextLen;
+                        lastTextLen = len;
+                        lastTextHash = hash;
+                        lastTextEditSeq++;
+                    }
+                }
                 // Track internal multiline scroll delta (nodeLocal offset of Layout origin) without allocating objects.
                 canvas.getMatrix(tempJellyCurMatrix);
                 if (anchor.typingEntryMatrix.invert(tempEntryInvMatrix)) {
@@ -2738,12 +2969,34 @@ final class GlassHooks {
         }
     }
 
+    private static int hashCharSequence(CharSequence cs, int len) {
+        int h = 0x811c9dc5 ^ len;
+        if (len <= 512) {
+            for (int i = 0; i < len; i++) {
+                h = (h ^ cs.charAt(i)) * 0x01000193;
+            }
+        } else {
+            int step = Math.max(1, len / 128);
+            for (int i = 0; i < 64; i++) h = (h ^ cs.charAt(i)) * 0x01000193;
+            for (int i = 64; i < len - 64; i += step) h = (h ^ cs.charAt(i)) * 0x01000193;
+            for (int i = len - 64; i < len; i++) h = (h ^ cs.charAt(i)) * 0x01000193;
+        }
+        return h;
+    }
+
     void foreground(){
         selectorX = Float.NaN;
         selectorMovedAt = 0;
         lastScrollSignature = Float.NaN;
+        pendingScrollMoved = false;
         composerLenses.clear();
         panelLenses.clear();
+        tabSlotCacheNodeRef.clear();
+        hostSlotCacheNodeRef.clear();
+        tabSlotCacheX = tabSlotCacheW = Float.NaN;
+        hostSlotCacheX = hostSlotCacheW = Float.NaN;
+        lastComposerScreenBounds.setEmpty();
+        pressedNodeRef.clear();
         streamingTextHeights.clear();
         resetTypingEffects();
         if(sceneBackdrop!=null)sceneBackdrop.invalidateFrame();
@@ -2758,13 +3011,25 @@ final class GlassHooks {
         clearComposerBackdrop();
         hostSelectorNodeRef.clear();
         tabBarPillNodeRef.clear();
+        tabSlotCacheNodeRef.clear();
+        hostSlotCacheNodeRef.clear();
+        tabSlotCacheX = tabSlotCacheW = Float.NaN;
+        hostSlotCacheX = hostSlotCacheW = Float.NaN;
         composerNodeRef.clear();
+        pressedNodeRef.clear();
+        lastComposerScreenBounds.setEmpty();
         sidebarNodeRef.clear();
         sidebarCoordRef.clear();
         resetTypingEffects();
         sidebarSurfaceWidth=0f;
         composerLenses.clear();
         panelLenses.clear();
+        tabSlotCacheNodeRef.clear();
+        hostSlotCacheNodeRef.clear();
+        tabSlotCacheX = tabSlotCacheW = Float.NaN;
+        hostSlotCacheX = hostSlotCacheW = Float.NaN;
+        lastComposerScreenBounds.setEmpty();
+        pressedNodeRef.clear();
         streamingTextHeights.clear();
         scrollStates.clear();
         footerGradients.clear();topGradients.clear();settingsGradients.clear();sidebarGradients.clear();footerMaterials.clear();

@@ -36,12 +36,23 @@ public final class FlowRenderer {
 
     static void configureGlobalStyle(String bgMode, String flowTheme, int[] materialAccents,
                                      Bitmap lightWallpaper, Bitmap darkWallpaper, int wallpaperVeil) {
-        globalBgMode = Palette.normalizeBgMode(bgMode);
-        globalFlowTheme = Palette.normalizeTheme(flowTheme);
+        String normMode = Palette.normalizeBgMode(bgMode);
+        String normTheme = Palette.normalizeTheme(flowTheme);
+        int normVeil = Palette.clamp(wallpaperVeil, 0, 70);
+        if (normMode.equals(globalBgMode)
+                && normTheme.equals(globalFlowTheme)
+                && normVeil == globalWallpaperVeil
+                && globalWallpaperLight == lightWallpaper
+                && globalWallpaperDark == darkWallpaper
+                && java.util.Arrays.equals(globalMaterialAccents, materialAccents)) {
+            return;
+        }
+        globalBgMode = normMode;
+        globalFlowTheme = normTheme;
         globalMaterialAccents = materialAccents;
         globalWallpaperLight = lightWallpaper;
         globalWallpaperDark = darkWallpaper;
-        globalWallpaperVeil = Palette.clamp(wallpaperVeil, 0, 70);
+        globalWallpaperVeil = normVeil;
         globalStyleVersion++;
     }
 

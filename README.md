@@ -162,7 +162,7 @@
 准备 **Java 17+**（已兼容 JDK 25）、**Python 3**、**Android SDK 平台 API 33+** 与网络环境：
 
 ```bash
-# 调试签名构建（自动运行全部 9 组单元测试）
+# 调试签名构建（自动运行全部 11 组单元测试）
 python3 build.py --android-jar /path/to/android.jar --debug
 
 # 未签名构建

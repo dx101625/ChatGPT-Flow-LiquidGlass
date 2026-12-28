@@ -85,6 +85,8 @@ final class ComposerTypingEffects {
     private long lastMovedAt;
     private long lastStepAt;
     private long lastTouchAt;
+    private long lastCaretNavAt;
+    private boolean fastCaretGlide;
     private float lastDensity = 3f;
 
     // Reusable drawing primitives (lazily created on first Android Canvas draw so JVM unit tests stay stub-free)
@@ -124,6 +126,8 @@ final class ComposerTypingEffects {
         lastCursorSeenAt = 0L;
         lastMovedAt = 0L;
         lastStepAt = 0L;
+        lastCaretNavAt = 0L;
+        fastCaretGlide = false;
         for (Particle p : particles) p.active = false;
         for (JellySpan s : jellySpans) s.active = false;
     }
@@ -131,6 +135,10 @@ final class ComposerTypingEffects {
     /** Record user touch interaction inside input so tapping to move caret doesn't fake typing/deleting. */
     void noteTouchInteraction(long now) {
         lastTouchAt = now;
+    }
+
+    boolean isRecentlyTouched(long now) {
+        return (now - lastTouchAt) <= TOUCH_SUPPRESS_MS;
     }
 
     /**
@@ -167,6 +175,16 @@ final class ComposerTypingEffects {
      * and deletion (leftward step -> particle burst).
      */
     void observeCursor(float x, float top, float bottom, float density, boolean dark, long now) {
+        observeCursor(x, top, bottom, density, dark, now, true, 0);
+    }
+
+    /**
+     * Observe native cursor position with optional text-edit metadata from Layout.draw.
+     * When {@code textChanged} is false (pure caret tap, cursor handle drag, or spacebar cursor swipe),
+     * typing/delete effects are suppressed and caret motion uses crisp low-latency tracking.
+     */
+    void observeCursor(float x, float top, float bottom, float density, boolean dark, long now,
+                       boolean textChanged, int textDelta) {
         if (!Float.isFinite(x) || !Float.isFinite(top) || !Float.isFinite(bottom) || bottom <= top) return;
         float d = Math.max(1f, density);
         lastDensity = d;
@@ -179,6 +197,7 @@ final class ComposerTypingEffects {
             curTop = targetTop = top;
             curBottom = targetBottom = bottom;
             velX = velTop = velBottom = 0f;
+            fastCaretGlide = false;
             clearAllJelly();
             lastCursorSeenAt = now;
             lastMovedAt = now;
@@ -191,7 +210,9 @@ final class ComposerTypingEffects {
         float prevBottom = targetBottom;
         float dx = x - prevX;
         float dy = top - prevTop;
+        boolean moved = Math.abs(dx) > 0.75f || Math.abs(dy) > 0.75f || Math.abs(bottom - prevBottom) > 0.75f;
         boolean recentlyTouched = (now - lastTouchAt) <= TOUCH_SUPPRESS_MS;
+        boolean pureCaretNav = !textChanged || recentlyTouched;
 
         // If cursor teleported far (e.g. message sent/cleared, IME resized, or multi-line jump),
         // snap cleanly and drop stale jelly boxes so nothing clips unrelated text.
@@ -200,6 +221,7 @@ final class ComposerTypingEffects {
             curTop = targetTop = top;
             curBottom = targetBottom = bottom;
             velX = velTop = velBottom = 0f;
+            fastCaretGlide = false;
             clearAllJelly();
             lastCursorSeenAt = now;
             lastMovedAt = now;
@@ -211,34 +233,50 @@ final class ComposerTypingEffects {
         boolean wrappedForward = !sameLine && dy > lineH * 0.45f && dy <= lineH * 1.85f && x < prevX - 16f * d;
         boolean wrappedBackward = !sameLine && dy < -lineH * 0.45f && dy >= -lineH * 1.85f && prevX < x - 16f * d;
 
-        if (!recentlyTouched && (now - lastCursorSeenAt) <= 1800L) {
-            if (sameLine && dx <= -3.5f * d && dx >= -72f * d) {
+        if (!pureCaretNav && (now - lastCursorSeenAt) <= 1800L) {
+            if (sameLine && dx <= -3.5f * d && dx >= -72f * d && textDelta <= 0) {
                 // Backspace deletion on same line: burst energy particles across deleted character box
                 spawnDeleteBurst(x, top, prevX, bottom, d, dark, now);
                 clearJellyRightOf(x - 2f * d);
-            } else if (wrappedBackward) {
+            } else if (wrappedBackward && textDelta <= 0) {
                 // Wrapped line deletion back to previous line's end
                 spawnDeleteBurst(Math.max(0f, prevX - 14f * d), prevTop, prevX + 2f * d, prevBottom, d, dark, now);
                 clearAllJelly();
-            } else if (sameLine && dx >= 3.5f * d && dx <= 72f * d) {
+            } else if (sameLine && dx >= 3.5f * d && dx <= 72f * d && textDelta >= 0) {
                 // Character / short word typed: trigger bouncy jelly text span
                 spawnJellySpan(prevX, top, x, bottom, d, now);
             } else if (wrappedForward) {
                 // Forward wrap to next line: drop old-line jelly to prevent mis-clipped lines on wrap/scroll
                 clearAllJelly();
             }
+        } else if (moved && pureCaretNav) {
+            clearAllJelly();
         }
 
-        // On line wrap or large backward jump (e.g. clearing long text), snap X immediately
-        // so the energy cursor never slashes diagonally across the entire multiline box.
-        if (wrappedForward || wrappedBackward || (sameLine && dx < -72f * d)) {
+        boolean continuousHandleDrag = moved && !textChanged && lastCaretNavAt > 0L && (now - lastCaretNavAt) <= 160L;
+        if (moved && pureCaretNav) {
+            lastCaretNavAt = now;
+        } else if (moved && textChanged) {
+            lastCaretNavAt = 0L;
+        }
+
+        // On line wrap, continuous handle dragging, or large backward jump (e.g. clearing long text),
+        // snap immediately so the energy cursor stays glued to the handle and never slashes diagonally.
+        if (wrappedForward || wrappedBackward || continuousHandleDrag || (sameLine && dx < -72f * d)) {
             curX = targetX = x;
             curTop = targetTop = top;
             curBottom = targetBottom = bottom;
             velX = velTop = velBottom = 0f;
+            fastCaretGlide = false;
             if (sameLine && dx < -72f * d) clearAllJelly();
             lastMovedAt = now;
-        } else if (Math.abs(dx) > 0.75f || Math.abs(dy) > 0.75f || Math.abs(bottom - prevBottom) > 0.75f) {
+            lastStepAt = now;
+        } else if (moved) {
+            if (!isCursorMoving()) {
+                // Avoid a stale dt spike on the very first frame after resting.
+                lastStepAt = now;
+            }
+            fastCaretGlide = pureCaretNav;
             targetX = x;
             targetTop = top;
             targetBottom = bottom;
@@ -364,9 +402,11 @@ final class ComposerTypingEffects {
 
         if (initialized) {
             // Sub-stepped spring-damper integration stays unconditionally stable even across 30-40ms frame spikes.
-            float stiffness = 580f;
-            float damping = 42f;
-            int subSteps = dt > 0.012f ? (int) Math.ceil(dt / 0.012f) : 1;
+            // Pure caret repositioning uses a crisper critically-damped spring so tapping mid-text feels instant.
+            float stiffness = fastCaretGlide ? 2400f : 580f;
+            float damping = fastCaretGlide ? 96f : 42f;
+            float maxSubStep = fastCaretGlide ? 0.005f : 0.012f;
+            int subSteps = dt > maxSubStep ? (int) Math.ceil(dt / maxSubStep) : 1;
             float subDt = dt / subSteps;
             for (int i = 0; i < subSteps; i++) {
                 float ax = (targetX - curX) * stiffness - velX * damping;
@@ -392,6 +432,9 @@ final class ComposerTypingEffects {
             if (Math.abs(targetBottom - curBottom) < 0.25f && Math.abs(velBottom) < 1.5f) {
                 curBottom = targetBottom;
                 velBottom = 0f;
+            }
+            if (!isCursorMoving()) {
+                fastCaretGlide = false;
             }
         }
 

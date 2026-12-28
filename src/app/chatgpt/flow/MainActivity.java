@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
     private static final long TAB_DURATION = 320;
     private static final int REQUEST_PICK_WALLPAPER_LIGHT = 0x4101;
     private static final int REQUEST_PICK_WALLPAPER_DARK = 0x4102;
-    private static final String VERSION = "2.1.0-1228";
+    private static final String VERSION = "2.1.1-1228";
     private static final AtomicBoolean RESTARTING = new AtomicBoolean();
     private static final List<String> CONTROL_IDS = Arrays.asList(
             "enabled", "speed", "strength", "glass_enabled", "glass_blur", "glass_tint",

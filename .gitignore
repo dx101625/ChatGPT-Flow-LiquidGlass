@@ -11,4 +11,5 @@ package/classes*.dex
 *.keystore
 *.idsig
 .env
+AGENTS.local.md
 __pycache__/

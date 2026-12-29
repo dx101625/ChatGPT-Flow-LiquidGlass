@@ -99,7 +99,24 @@ public final class ComposerTypingEffectsTest {
         fx.observeCursor(210f, 40f, 96f, d, false, t, true, 1);
         check(fx.activeJellyCount(t) == 1, "inserting text in middle should still spawn jelly span");
 
-        // 11. Idle blur/dismissal fades out cursor and returns to 0fps sleep
+        // 11. Simulated dictation waveform rolling leftward without verified text edit must NEVER spawn particles
+        t += 400L;
+        fx.observeCursor(500f, 40f, 96f, d, false, t, false, 0);
+        for (int i = 1; i <= 6; i++) {
+            t += 24L;
+            fx.observeCursor(500f - i * 18f, 40f, 96f, d, false, t, false, 0);
+            check(fx.activeParticleCount(t) == 0 && fx.activeJellyCount(t) == 0,
+                    "leftward non-edit bar motion must never emit delete particles or jelly");
+        }
+
+        // 12. Instant 0ms reset on soft-keyboard dismissal / composer collapse clears cursor immediately
+        fx.reset();
+        check(fx.cursorVisibility(t) == 0f && !fx.needsFrame(t),
+                "reset() on IME dismiss must clear cursor immediately with zero linger");
+
+        // 13. Idle blur/dismissal fades out cursor and returns to 0fps sleep
+        t += 100L;
+        fx.observeCursor(180f, 40f, 96f, d, false, t, false, 0);
         long idleEnd = t + 1800L;
         fx.step(idleEnd);
         check(!fx.needsFrame(idleEnd), "idle cursor after timeout must return to 0fps");

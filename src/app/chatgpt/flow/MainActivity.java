@@ -18,6 +18,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.RenderNode;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -53,7 +54,7 @@ public final class MainActivity extends Activity {
     private static final long TAB_DURATION = 320;
     private static final int REQUEST_PICK_WALLPAPER_LIGHT = 0x4101;
     private static final int REQUEST_PICK_WALLPAPER_DARK = 0x4102;
-    private static final String VERSION = "2.1.1-1228";
+    private static final String VERSION = "2.1.2-1230";
     private static final AtomicBoolean RESTARTING = new AtomicBoolean();
     private static final List<String> CONTROL_IDS = Arrays.asList(
             "enabled", "speed", "strength", "glass_enabled", "glass_blur", "glass_tint",
@@ -2458,6 +2459,12 @@ public final class MainActivity extends Activity {
     private final class Preview extends View {
         private final FlowRenderer renderer = new FlowRenderer();
         private final GlassRenderer material = new GlassRenderer();
+        private final GlassRenderer sampleMaterial = new GlassRenderer();
+        private RenderNode previewScene;
+        private final LiquidGlassRenderer.BackdropRecorder replayScene = (rec, left, top, right, bottom) -> {
+            rec.drawRenderNode(previewScene);
+            return true;
+        };
         private final GlassPress sandboxPress = new GlassPress();
         private final ComposerTypingEffects demoTyping = new ComposerTypingEffects();
         private final android.graphics.Matrix identityMatrix = new android.graphics.Matrix();
@@ -2571,6 +2578,34 @@ public final class MainActivity extends Activity {
             }
         }
 
+        @Override protected void onDetachedFromWindow() {
+            if (previewScene != null) {
+                previewScene.discardDisplayList();
+                previewScene = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        private boolean recordScene(boolean pDark, boolean on, int base, int speed, int strength,
+                                    long time, float density, int blurDp, int tintPct, boolean frosted, boolean powerSave) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return false;
+            try {
+                if (previewScene == null) previewScene = new RenderNode("FlowPreviewScene");
+                previewScene.setPosition(0, 0, w, h);
+                Canvas rec = previewScene.beginRecording(w, h);
+                try {
+                    drawPreviewBackdrop(rec, pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, true);
+                } finally {
+                    previewScene.endRecording();
+                }
+                return true;
+            } catch (RuntimeException | LinkageError unavailable) {
+                previewScene = null;
+                return false;
+            }
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             int save = canvas.save();
             bounds.set(0, 0, getWidth(), getHeight());
@@ -2594,12 +2629,19 @@ public final class MainActivity extends Activity {
                     && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true);
             long time = SystemClock.uptimeMillis();
 
-            drawPreviewBackdrop(canvas, pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
-
-            LiquidGlassRenderer.BackdropRecorder recorder = (rec, left, top, right, bottom) -> {
-                drawPreviewBackdrop(rec, pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
-                return true;
-            };
+            // Share only this draw's scene. Each lens still samples it at its own position.
+            LiquidGlassRenderer.BackdropRecorder recorder;
+            if (liquid && canvas.isHardwareAccelerated()
+                    && recordScene(pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave)) {
+                canvas.drawRenderNode(previewScene);
+                recorder = replayScene;
+            } else {
+                drawPreviewBackdrop(canvas, pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
+                recorder = (rec, left, top, right, bottom) -> {
+                    drawPreviewBackdrop(rec, pDark, on, base, speed, strength, time, density, blurDp, tintPct, frosted, powerSave, liquid);
+                    return true;
+                };
+            }
 
             float sx = previewGravity.tiltX();
             float sy = previewGravity.tiltY();
@@ -2664,7 +2706,7 @@ public final class MainActivity extends Activity {
                 getLocationOnScreen(loc);
                 float screenL = loc[0] + composerBounds.left;
                 float screenT = loc[1] + composerBounds.top;
-                boolean hit = sandboxPress.hits(screenL, screenT, composerBounds.width(), composerBounds.height());
+                boolean hit = sandboxPress.hits(screenL, screenT, composerBounds.width(), composerBounds.height(), time);
                 float p = hit ? sandboxPress.amount(time) : 0f;
                 float tx = hit ? Math.max(-1f, Math.min(1f, sx + sandboxPress.tilt(density))) : sx;
                 float ty = hit ? Math.max(-1f, Math.min(1f, sy + sandboxPress.tiltY(density))) : sy;
@@ -2778,7 +2820,7 @@ public final class MainActivity extends Activity {
             float bubbleW = Math.min(maxBubbleW, Math.max(dp(156), previewTextPaint.measureText(userMsg) + dp(26)));
             bubbleBounds.set(w - padX - bubbleW, bubbleTop, w - padX, bubbleTop + bubbleH);
             float bubbleR = dp(17);
-            if (!bubbleGlass || !material.draw(c, "prevBubble", bubbleBounds, bubbleR, bubbleR, 0, 0,
+            if (!bubbleGlass || !sampleMaterial.draw(c, "prevBubble", bubbleBounds, bubbleR, bubbleR, 0, 0,
                     renderer, getWidth(), getHeight(), base, pDark ? 0xff2b2f3c : 0xffeef0f5, speed, strength, time,
                     density, blurDp, tintPct, false, null, null, GlassPolicy.USER_BUBBLE,
                     0, 0, 0, 0, 0, composerOptics, frosted, powerSave, pureBgRecorder)) {
@@ -2795,7 +2837,7 @@ public final class MainActivity extends Activity {
             float codeW = Math.min(w - padX * 2f, dp(268));
             codeBounds.set(padX, codeTop, padX + codeW, codeTop + codeH);
             float codeR = dp(16);
-            if (!codeGlass || !material.draw(c, "prevCode", codeBounds, codeR, codeR, 0, 0,
+            if (!codeGlass || !sampleMaterial.draw(c, "prevCode", codeBounds, codeR, codeR, 0, 0,
                     renderer, getWidth(), getHeight(), base, pDark ? 0xff1e2230 : 0xfff3f5fa, speed, strength, time,
                     density, blurDp, tintPct, false, null, null, GlassPolicy.CODE_BLOCK,
                     0, 0, 0, 0, 0, composerOptics, frosted, powerSave, pureBgRecorder)) {

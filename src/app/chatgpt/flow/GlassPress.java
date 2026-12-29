@@ -59,8 +59,13 @@ final class GlassPress {
         return pressedAt >= 0 && (releasedAt < 0 ? time - pressedAt < PRESS_MS + 32 : time - releasedAt < RELEASE_MS);
     }
 
-    boolean hits(float left, float top, float width, float height) {
-        return pressedAt >= 0 && originX >= left && originX <= left + width
+    boolean releaseFinished(long time) {
+        return releasedAt >= 0 && time - releasedAt >= RELEASE_MS;
+    }
+
+    boolean hits(float left, float top, float width, float height, long time) {
+        // A held finger still owns the surface after the press ramp stops animating.
+        return pressedAt >= 0 && !releaseFinished(time) && originX >= left && originX <= left + width
                 && originY >= top && originY <= top + height;
     }
 

@@ -294,6 +294,17 @@ public final class GlassPolicy {
         return tag != null && (tag.equals("YouScreen") || tag.contains("Settings"));
     }
 
+    /** Tags belonging to audio dictation / playback waveforms whose animated bars must never be treated as text cursors. */
+    public static boolean waveformTag(String tag) {
+        if (tag == null) return false;
+        return tag.contains("Waveform")
+                || tag.contains("DictationPanel")
+                || tag.contains("AudioVisualizer")
+                || tag.equals("RecordingPanelWaveformImpl")
+                || tag.equals("ComposerDictationWaveform")
+                || tag.equals("SearchDictationPanel");
+    }
+
     public static boolean isMenu(int kind) {
         return kind == MENU || kind == COMPOSER_MENU;
     }

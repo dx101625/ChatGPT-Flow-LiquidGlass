@@ -396,6 +396,7 @@ public final class FlowModule extends XposedModule {
 
     private void pauseRendering(){
         glassPress.reset();
+        if (glass != null) glass.clearPressedNode();
         tabBarDrag.reset();
         hostSelectorDrag.reset();
         gravityTilt.stop();
@@ -516,11 +517,19 @@ public final class FlowModule extends XposedModule {
             imeListener = () -> {
                 View view = observedDecor.get();
                 if (view == null) return;
+                boolean wasImeVisible = imeVisible;
+                int prevImeBottom = lastImeBottom;
                 boolean visible = ImeWindowCompat.isImeVisible(view);
                 int bottom = ImeWindowCompat.imeBottom(view);
                 if (imeVisible != visible || lastImeBottom != bottom) {
                     imeVisible = visible;
                     lastImeBottom = bottom;
+                    boolean imeDismissing = wasImeVisible && (!visible || (prevImeBottom > 0 && bottom < prevImeBottom * 0.7f));
+                    if (imeDismissing && glass != null) {
+                        // Dismiss energy cursor immediately (0ms) when soft keyboard closes or collapses so it
+                        // never lingers at a stale offset next to the "+" button on the single-line bar.
+                        glass.resetTypingEffects();
+                    }
                     redraw();
                     if (glass != null) glass.changed();
                     if (liquidGlassConfigured()) {
@@ -773,6 +782,12 @@ public final class FlowModule extends XposedModule {
             scheduledDueAtMs = 0L;
             if (!renderSession.isResumed() || !versionOk) return;
             long now = SystemClock.uptimeMillis();
+            // The last scheduled callback can be the first idle frame. Retire the
+            // pressed surface before the idle return so it records a neutral pose.
+            if (glassPress.releaseFinished(now)) {
+                glassPress.reset();
+                if (glass != null) glass.clearPressedNode();
+            }
             boolean staticWallpaper = FlowRenderer.isGlobalStaticWallpaperActive();
             boolean aiRim = aiRimAnimating(now);
             boolean typingBurst = typingEffectsBurstAnimating(now);

@@ -205,9 +205,6 @@ final class GlassRenderer {
         boolean rounded = outline != null || rx > 0 || ry > 0;
         if (outline != null) {
             outline.offset(sampleX, sampleY, path);
-        } else if (rounded) {
-            path.rewind();
-            path.addRoundRect(shape, rx, ry, Path.Direction.CW);
         }
 
         int save = canvas.save();
@@ -457,16 +454,21 @@ final class GlassRenderer {
                         strength, frameTime, speed, p, recorder, clipOutline, cacheEpoch, Float.NaN, cacheValidator)) {
                     return true;
                 }
-                if (modeTrack) {
-                    int trackAlpha = 26 + Math.round(Palette.clamp(opacity, 0, 100) * .22f);
-                    tint.setColor((trackAlpha << 24) | (dark ? 0x00181b2b : 0x00ffffff));
-                    if (rounded) canvas.drawPath(path, tint);
-                    else canvas.drawRect(shape, tint);
-                    return true;
-                }
             }
 
-            if (!frosted) return false;
+            // Liquid lenses use shader radii. Only the fallback paths need a rounded clip.
+            if (!modeTrack && !frosted) return false;
+            if (rounded && outline == null) {
+                path.rewind();
+                path.addRoundRect(shape, rx, ry, Path.Direction.CW);
+            }
+            if (modeTrack) {
+                int trackAlpha = 26 + Math.round(Palette.clamp(opacity, 0, 100) * .22f);
+                tint.setColor((trackAlpha << 24) | (dark ? 0x00181b2b : 0x00ffffff));
+                if (rounded) canvas.drawPath(path, tint);
+                else canvas.drawRect(shape, tint);
+                return true;
+            }
             if (rounded) canvas.clipPath(path);
             else canvas.clipRect(shape);
             backdrop.drawGlass(canvas, shape, viewportWidth, viewportHeight, base, strength, frameTime, speed, radius);

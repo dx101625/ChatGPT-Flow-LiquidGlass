@@ -133,6 +133,18 @@ final class GlassHooks {
     private final android.graphics.Region pathRegion = new android.graphics.Region();
     private final android.graphics.Region clipRegion = new android.graphics.Region();
     private final float[] tempRadii = new float[4];
+    private final float[] tempClipRadii = new float[4];
+    private final android.graphics.Rect tempOutlineRect = new android.graphics.Rect();
+    private final RectF tempOutlinePathRect = new RectF();
+    private Field graphicsLayerOutlineField;
+    private Field[] graphicsLayerPathFields;
+    private Field androidPathNativeField;
+    private Field coordinatorOwnedLayerField;
+    private Field layerOwnerGraphicsLayerField;
+    private Field[] coordinatorGraphicsLayerFields;
+    private Field[] coordinatorLinkFields;
+    private Class<?> graphicsLayerType;
+    private Class<?> layerOwnerType;
     private final RectF tempDrawRect = new RectF();
     private final RectF tempPathRect = new RectF();
     private final RectF tempDropletRect = new RectF();
@@ -242,7 +254,7 @@ final class GlassHooks {
     }
 
     private static final class Context {
-        Object node,coordinator;
+        Object node,coordinator,graphicsLayer;
         float width,height,x,y;
         int kind=-1;
         boolean sidebar;
@@ -483,7 +495,7 @@ final class GlassHooks {
                 symbols.type("b600"),symbols.type("ec60"));draw.setAccessible(true);
         module.glassHook(draw,chain->{
             if(!module.glassCollecting())return chain.proceed();
-            Context c=new Context();c.previous=current.get();c.node=chain.getArg(3);c.coordinator=chain.getArg(2);
+            Context c=new Context();c.previous=current.get();c.node=chain.getArg(3);c.coordinator=chain.getArg(2);c.graphicsLayer=chain.getArg(4);
             long size=(Long)chain.getArg(1);c.width=hi(size);c.height=lo(size);
             current.set(c);
             boolean typingActive = module.typingEffectsEnabled() && (sceneBackdrop == null || !sceneBackdrop.isRecording());
@@ -865,6 +877,7 @@ final class GlassHooks {
                 return handled?null:chain.proceed();
             });
         }
+        initLayerClipIntrospection(coordinator);
         if(autoMode){
             if(symbols.hasAlias("ol2","o") && symbols.hasAlias("sw2","")){
                 try{installPanelPathHook(wrapper,paint);}
@@ -2409,6 +2422,8 @@ final class GlassHooks {
         float[] customRadii = null;
         if (outline != null && liquidRole != GlassPolicy.NONE) {
             customRadii = obtainPathRadii(currentLayoutNode, outline, rect);
+        } else if (outline == null && rx <= 0f && ry <= 0f && liquidRole != GlassPolicy.NONE) {
+            customRadii = extractLayerClipRadii(c, rect, density);
         }
         float focusX = pressed ? touch.focus(screenLeft, rect.width()) : 0f;
         float focusY = pressed ? touch.focusY(screenTop, rect.height()) : 0f;
@@ -2488,6 +2503,179 @@ final class GlassHooks {
         canvas.drawRoundRect(aiRimRect, innerR, innerR, aiRimOuterPaint);
         canvas.drawRoundRect(aiRimRect, innerR, innerR, aiRimInnerPaint);
     }
+    private void initLayerClipIntrospection(Class<?> coordinator) {
+        try {
+            Class<?> glClass = symbols.type("ec60");
+            graphicsLayerType = glClass;
+            Class<?> pathWrapperClass = null;
+            if (symbols.hasAlias("sw2", "")) {
+                try {
+                    pathWrapperClass = symbols.type("sw2");
+                    for (Field f : pathWrapperClass.getDeclaredFields()) {
+                        if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getType() == Path.class) {
+                            f.setAccessible(true);
+                            androidPathNativeField = f;
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            ArrayList<Field> pathFields = new ArrayList<>();
+            for (Field f : glClass.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                if (f.getType() == android.graphics.Outline.class) {
+                    f.setAccessible(true);
+                    graphicsLayerOutlineField = f;
+                } else if (pathWrapperClass != null && f.getType() == pathWrapperClass) {
+                    f.setAccessible(true);
+                    pathFields.add(f);
+                }
+            }
+            if (!pathFields.isEmpty()) {
+                graphicsLayerPathFields = pathFields.toArray(new Field[0]);
+            }
+            if (symbols.hasAlias("qwj0", "W1")) {
+                try {
+                    coordinatorOwnedLayerField = symbols.field("qwj0", "W1");
+                } catch (Throwable ignored) {}
+            }
+            if (symbols.hasAlias("egc0", "")) {
+                try {
+                    Class<?> ownerClass = symbols.type("egc0");
+                    layerOwnerType = ownerClass;
+                    for (Field f : ownerClass.getDeclaredFields()) {
+                        if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getType() == glClass) {
+                            f.setAccessible(true);
+                            layerOwnerGraphicsLayerField = f;
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            ArrayList<Field> coordGlFields = new ArrayList<>();
+            ArrayList<Field> coordLinks = new ArrayList<>();
+            for (Field f : coordinator.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                if (f.getType() == glClass) {
+                    f.setAccessible(true);
+                    coordGlFields.add(f);
+                } else if (f.getType() == coordinator) {
+                    f.setAccessible(true);
+                    coordLinks.add(f);
+                }
+            }
+            if (!coordGlFields.isEmpty()) {
+                coordinatorGraphicsLayerFields = coordGlFields.toArray(new Field[0]);
+            }
+            if (!coordLinks.isEmpty()) {
+                coordinatorLinkFields = coordLinks.toArray(new Field[0]);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Extract exact corner radii from Compose's enclosing GraphicsLayer clip Outline when a surface
+     * is painted via clip(RoundedCornerShape) + drawRect (rx=ry=0, outline=null), such as MessageBubble.
+     */
+    private float[] extractLayerClipRadii(Context c, RectF rect, float density) {
+        if (graphicsLayerOutlineField == null || c == null || rect.isEmpty()) return null;
+        float matchTol = 8f * density;
+        float maxGrow = 24f * density;
+        int depth = 0;
+        for (Context layerCtx = c; layerCtx != null && depth < 4; layerCtx = layerCtx.previous, depth++) {
+            if (layerCtx.width > 0f && layerCtx.height > 0f) {
+                if (layerCtx.width > rect.width() + maxGrow || layerCtx.height > rect.height() + maxGrow) break;
+                if (Math.abs(layerCtx.width - rect.width()) > matchTol
+                        || Math.abs(layerCtx.height - rect.height()) > matchTol) {
+                    continue;
+                }
+            }
+            float[] radii = readGraphicsLayerRadii(layerCtx.graphicsLayer, layerCtx.node, rect, matchTol);
+            if (radii != null) return radii;
+            Object coord = layerCtx.coordinator;
+            if (coord != null) {
+                radii = readCoordinatorLayerRadii(coord, layerCtx.node, rect, matchTol);
+                if (radii != null) return radii;
+                if (coordinatorLinkFields != null) {
+                    try {
+                        Object ownerLayout = layout.get(coord);
+                        for (Field link : coordinatorLinkFields) {
+                            Object adj = link.get(coord);
+                            for (int hop = 0; hop < 3 && adj != null && adj != coord; hop++) {
+                                if (ownerLayout != null && layout.get(adj) != ownerLayout) break;
+                                radii = readCoordinatorLayerRadii(adj, layerCtx.node, rect, matchTol);
+                                if (radii != null) return radii;
+                                adj = link.get(adj);
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        }
+        return null;
+    }
+
+    private float[] readCoordinatorLayerRadii(Object coord, Object layoutNode, RectF rect, float matchTol) {
+        if (coord == null) return null;
+        if (coordinatorOwnedLayerField != null && layerOwnerGraphicsLayerField != null) {
+            try {
+                Object owned = coordinatorOwnedLayerField.get(coord);
+                if (owned != null && (layerOwnerType == null || layerOwnerType.isInstance(owned))) {
+                    float[] radii = readGraphicsLayerRadii(layerOwnerGraphicsLayerField.get(owned), layoutNode, rect, matchTol);
+                    if (radii != null) return radii;
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (coordinatorGraphicsLayerFields != null) {
+            for (Field f : coordinatorGraphicsLayerFields) {
+                try {
+                    float[] radii = readGraphicsLayerRadii(f.get(coord), layoutNode, rect, matchTol);
+                    if (radii != null) return radii;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private float[] readGraphicsLayerRadii(Object gl, Object layoutNode, RectF rect, float matchTol) {
+        if (gl == null || graphicsLayerOutlineField == null) return null;
+        if (graphicsLayerType != null && !graphicsLayerType.isInstance(gl)) return null;
+        try {
+            android.graphics.Outline out = (android.graphics.Outline) graphicsLayerOutlineField.get(gl);
+            if (out == null || out.isEmpty()) return null;
+            float r = out.getRadius();
+            if (r > 0.5f) {
+                if (out.getRect(tempOutlineRect)
+                        && Math.abs(tempOutlineRect.width() - rect.width()) <= matchTol
+                        && Math.abs(tempOutlineRect.height() - rect.height()) <= matchTol) {
+                    float clamped = Math.min(r, Math.min(rect.width(), rect.height()) * 0.5f);
+                    tempClipRadii[0] = clamped;
+                    tempClipRadii[1] = clamped;
+                    tempClipRadii[2] = clamped;
+                    tempClipRadii[3] = clamped;
+                    return tempClipRadii;
+                }
+                return null;
+            }
+            // Asymmetric 4-corner RoundedCornerShape uses Outline.MODE_PATH (getRadius() < 0).
+            if (r < 0f && graphicsLayerPathFields != null && androidPathNativeField != null) {
+                for (Field pf : graphicsLayerPathFields) {
+                    Object wrapper = pf.get(gl);
+                    if (wrapper == null) continue;
+                    Path p = (Path) androidPathNativeField.get(wrapper);
+                    if (p == null || p.isInverseFillType()) continue;
+                    p.computeBounds(tempOutlinePathRect, true);
+                    if (tempOutlinePathRect.width() >= 4f && tempOutlinePathRect.height() >= 4f
+                            && Math.abs(tempOutlinePathRect.width() - rect.width()) <= matchTol
+                            && Math.abs(tempOutlinePathRect.height() - rect.height()) <= matchTol) {
+                        return obtainPathRadii(layoutNode, p, tempOutlinePathRect);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     private float[] obtainPathRadii(Object layoutNode, Path path, RectF bounds) {
         if (layoutNode != null) {
             try {

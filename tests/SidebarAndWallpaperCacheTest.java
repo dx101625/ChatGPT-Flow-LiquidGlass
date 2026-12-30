@@ -62,6 +62,61 @@ public final class SidebarAndWallpaperCacheTest {
         ok(offScreenSheetY >= 0f && offScreenSheetY + 900f <= 2800f,
                 "Off-screen bottom sheet projects inside viewport before sliding up");
 
+        // 1c. Issue #6 regression: clip(RoundedCornerShape) + drawRect user bubbles & code blocks
+        //     must never fall back to 0dp rectangular corner radii (which clips off all 4 corner highlights).
+        LiquidGlassRenderer.OpticsParams radiiParams = new LiquidGlassRenderer.OpticsParams();
+        float d = 3.0f;
+        // Exact GraphicsLayer Outline customRadii takes highest priority (including asymmetric 4-corner radii)
+        GlassRenderer.resolveCornerRadii(radiiParams, new float[]{66f, 66f, 18f, 66f},
+                false, false, 0f, 0f, 144f, d, false, false, false, false, false, false, true, false);
+        ok(radiiParams.rTL == 66f && radiiParams.rTR == 66f && radiiParams.rBR == 18f && radiiParams.rBL == 66f,
+                "Extracted GraphicsLayer clip radii must take priority over fallback");
+        // Single-line short bubble drawRect fallback clamps to shortSide * 0.5
+        GlassRenderer.resolveCornerRadii(radiiParams, null,
+                false, false, 0f, 0f, 40f * d, d, false, false, false, false, false, false, true, false);
+        ok(Math.abs(radiiParams.rTL - 20f * d) < 0.01f && radiiParams.rTL == radiiParams.rBR,
+                "Single-line drawRect user bubble falls back to capsule half-height");
+        // Multi-line tall bubble drawRect fallback stays ~21dp instead of 0dp or oversized oval
+        GlassRenderer.resolveCornerRadii(radiiParams, null,
+                false, false, 0f, 0f, 92f * d, d, false, false, false, false, false, false, true, false);
+        ok(Math.abs(radiiParams.rTL - 21f * d) < 0.01f,
+                "Multi-line drawRect user bubble falls back to 21dp rounded corners");
+        // Code block drawRect fallback uses 16dp rounded corners
+        GlassRenderer.resolveCornerRadii(radiiParams, null,
+                false, false, 0f, 0f, 120f * d, d, false, false, false, false, false, false, false, true);
+        ok(Math.abs(radiiParams.rTL - 16f * d) < 0.01f,
+                "Code block drawRect falls back to 16dp rounded corners");
+        // Explicit drawRoundRect rx/ry still takes precedence over bubble fallback
+        GlassRenderer.resolveCornerRadii(radiiParams, null,
+                true, false, 18f * d, 18f * d, 92f * d, d, false, false, false, false, false, false, true, false);
+        ok(Math.abs(radiiParams.rTL - 18f * d) < 0.01f,
+                "Explicit drawRoundRect radius takes precedence over fallback");
+        // Plain rectangular panel without clip outline stays 0dp
+        GlassRenderer.resolveCornerRadii(radiiParams, null,
+                false, false, 0f, 0f, 200f * d, d, false, false, false, false, false, false, false, false);
+        ok(radiiParams.rTL == 0f && radiiParams.rTR == 0f && radiiParams.rBR == 0f && radiiParams.rBL == 0f,
+                "Unrounded rectangular panel without clip outline stays 0dp");
+
+        // 1d. Chromatic accent user bubbles scale with transparency while keeping readable contrast,
+        //     and static wallpapers tighten scroll cache reuse to avoid visible texture drag/snap.
+        float clearScale = new ComposerOptics(96, 78).panelOpacityScale();
+        float solidScale = new ComposerOptics(20, 78).panelOpacityScale();
+        float clearChromaOp = GlassRenderer.chromaticBubbleMaterialOpacity(true, clearScale);
+        float solidChromaOp = GlassRenderer.chromaticBubbleMaterialOpacity(true, solidScale);
+        int clearChromaTint = GlassRenderer.chromaticBubbleTintAlpha(true, clearScale);
+        int solidChromaTint = GlassRenderer.chromaticBubbleTintAlpha(true, solidScale);
+        ok(clearChromaOp >= 0.48f && clearChromaOp < 0.60f && solidChromaOp > clearChromaOp && solidChromaOp <= 0.76f,
+                "Chromatic user bubble opacity responds to transparency setting while staying legible");
+        ok(clearChromaTint >= 104 && clearChromaTint < 130 && solidChromaTint > clearChromaTint && solidChromaTint <= 184,
+                "Chromatic user bubble tint alpha responds to transparency setting");
+        ok(GlassRenderer.cacheReuseMaxShift(true, false, true, 7) <= 0.5f,
+                "Live-scene validator keeps tight 0.5px cache threshold");
+        ok(GlassRenderer.cacheReuseMaxShift(false, true, true, 7) <= 4.0f
+                && GlassRenderer.cacheReuseMaxShift(false, true, false, 7) <= 2.0f,
+                "Static wallpaper tightens pure-backdrop scroll reuse to prevent texture drag");
+        ok(GlassRenderer.cacheReuseMaxShift(false, false, true, 7) >= 72.0f,
+                "Smooth Flow gradient retains power-save scroll reuse window");
+
         byte[] jpegA = encodeImage("jpeg", 0x3366ff);
         byte[] jpegB = encodeImage("jpeg", 0xcc2222);
         byte[] pngA = encodeImage("png", 0x22aa66);

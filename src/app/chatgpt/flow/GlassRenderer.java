@@ -51,6 +51,54 @@ final class GlassRenderer {
      * recorded at translationX = -drawerWidth before sliding in) into valid on-screen viewport coordinates so
      * FlowRenderer / custom wallpaper sampling never produces a blank or out-of-bounds cached DisplayList.
      */
+    static float chromaticBubbleMaterialOpacity(boolean dark, float panelScale) {
+        return Math.max(0.48f, Math.min(0.76f, (dark ? 0.56f : 0.58f) * Math.max(0.85f, panelScale)));
+    }
+
+    static int chromaticBubbleTintAlpha(boolean dark, float panelScale) {
+        return Palette.clamp(Math.round((dark ? 124 : 132) * Math.max(0.85f, panelScale)), 104, 184);
+    }
+
+    /**
+     * Maximum scroll translation (px) allowed before re-recording a cached GPU lens layer.
+     * Smooth Flow gradients tolerate larger staggered reuse during scroll, whereas static custom
+     * wallpapers contain crisp imagery that must re-sample tightly to prevent texture drag/snap.
+     */
+    static float cacheReuseMaxShift(boolean hasValidator, boolean staticWallpaper, boolean powerSave, int surfaceHash) {
+        if (hasValidator) return 0.5f;
+        if (staticWallpaper) return powerSave ? 3.5f : 1.5f;
+        int stagger = (surfaceHash & 31);
+        return powerSave ? (72f + stagger) : (24f + (stagger * 0.5f));
+    }
+
+    static void resolveCornerRadii(LiquidGlassRenderer.OpticsParams p, float[] customRadii,
+                                   boolean rounded, boolean hasOutline, float rx, float ry,
+                                   float shortSide, float density, boolean sidebarPanel,
+                                   boolean selector, boolean modeTrack, boolean pill, boolean control,
+                                   boolean composer, boolean userBubble, boolean codeBlock) {
+        if (customRadii != null && customRadii.length == 4) {
+            p.setRadii(customRadii[0], customRadii[1], customRadii[2], customRadii[3]);
+        } else if (rounded && !hasOutline) {
+            p.setUniformRadius(Math.min(rx, ry));
+        } else if (sidebarPanel) {
+            p.setRadii(0f, density * 24f, density * 24f, 0f);
+        } else if (selector || modeTrack || pill || control) {
+            p.setUniformRadius(Math.min(shortSide * 0.5f, density * 28f));
+        } else if (composer) {
+            // Composer drawRect sits inside Compose's native rounded-rect clip layer.
+            p.setUniformRadius(Math.min(shortSide * 0.5f, density * 26f));
+        } else if (userBubble) {
+            // MessageBubble uses clip(RoundedCornerShape) + drawRect; fall back to ChatGPT's ~21dp bubble corner radius.
+            p.setUniformRadius(Math.min(shortSide * 0.5f, density * 21f));
+        } else if (codeBlock) {
+            // CodeBlock uses clip(RoundedCornerShape) + drawRect; fall back to ~16dp container corner radius.
+            p.setUniformRadius(Math.min(shortSide * 0.5f, density * 16f));
+        } else {
+            // Pure unrounded drawRect on panels stays rectangular (0dp) so borders never mismatch.
+            p.setUniformRadius(0f);
+        }
+    }
+
     static float sampleOffsetX(float rectLeft, float rectWidth, float nodeX, float viewportWidth, boolean sidebarDrawer) {
         if (viewportWidth <= 0f || rectWidth <= 0f) return nodeX;
         float screenLeft = rectLeft + nodeX;
@@ -231,21 +279,8 @@ final class GlassRenderer {
             if (composer || pill || menu || settingsCard || userBubble || codeBlock || tabBar || selector || modeTrack || control) {
                 float shortSide = Math.min(shape.width(), shape.height());
                 LiquidGlassRenderer.OpticsParams p = opticsParams;
-                if (customRadii != null && customRadii.length == 4) {
-                    p.setRadii(customRadii[0], customRadii[1], customRadii[2], customRadii[3]);
-                } else if (rounded && outline == null) {
-                    p.setUniformRadius(Math.min(rx, ry));
-                } else if (sidebarPanel) {
-                    p.setRadii(0f, density * 24f, density * 24f, 0f);
-                } else if (selector || modeTrack || pill || control) {
-                    p.setUniformRadius(Math.min(shortSide * 0.5f, density * 28f));
-                } else if (composer) {
-                    // Composer drawRect sits inside Compose's native rounded-rect clip layer.
-                    p.setUniformRadius(Math.min(shortSide * 0.5f, density * 26f));
-                } else {
-                    // Pure unrounded drawRect on panels stays rectangular (0dp) so borders never mismatch.
-                    p.setUniformRadius(0f);
-                }
+                resolveCornerRadii(p, customRadii, rounded, outline != null, rx, ry, shortSide, density,
+                        sidebarPanel, selector, modeTrack, pill, control, composer, userBubble, codeBlock);
 
                 float refScale = optics.refractionScale();
                 float dispScale = optics.dispersionScale();
@@ -335,8 +370,9 @@ final class GlassRenderer {
                     p.dispersion = 0.30f * dispScale;
                     p.blurPx = 0f;
                     if (chromatic) {
-                        p.materialOpacity = 0.72f;
-                        p.tint = (0xa4 << 24) | tintColor;
+                        p.materialOpacity = chromaticBubbleMaterialOpacity(dark, panelScale);
+                        int chromaAlpha = chromaticBubbleTintAlpha(dark, panelScale);
+                        p.tint = (chromaAlpha << 24) | tintColor;
                     } else {
                         float baseOp = Math.min(0.68f, (dark ? 0.42f : 0.48f) * Math.max(0.88f, panelScale));
                         int tintA = Palette.clamp(Math.round((dark ? 108 : 128) * Math.max(0.88f, panelScale)), 72, 184);

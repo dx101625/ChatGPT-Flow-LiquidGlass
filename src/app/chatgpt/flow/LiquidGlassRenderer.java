@@ -366,13 +366,11 @@ final class LiquidGlassRenderer {
                 && surface.contentNode.hasDisplayList() && surface.layerNode.hasDisplayList()) {
             float fdx = rect.left - surface.lastRectLeft;
             float fdy = rect.top - surface.lastRectTop;
-            float maxShift;
-            if (cacheValidator != null) {
-                maxShift = 0.5f;
-            } else {
-                int stagger = (System.identityHashCode(surfaceKey) & 31);
-                maxShift = params.powerSave ? (72f + stagger) : (24f + (stagger * 0.5f));
-            }
+            float maxShift = GlassRenderer.cacheReuseMaxShift(
+                    cacheValidator != null,
+                    FlowRenderer.isGlobalStaticWallpaperActive(),
+                    params.powerSave,
+                    System.identityHashCode(surfaceKey));
             if (Math.abs(fdx) <= maxShift && Math.abs(fdy) <= maxShift
                     && !surface.needsEffectUpdate(surface.bx, surface.by, halfWidth, halfHeight,
                             surface.sl, surface.st, surface.sr, surface.sb,

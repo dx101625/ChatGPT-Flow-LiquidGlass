@@ -11,6 +11,7 @@
 
 <p>
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases/latest"><img src="https://img.shields.io/github/v/release/dx101625/ChatGPT-Flow-LiquidGlass?style=flat&labelColor=1e293b&color=6366f1&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/actions/workflows/build.yml"><img src="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/actions/workflows/build.yml/badge.svg?branch=liquid-glass" alt="Build & Test CI" /></a>
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases"><img src="https://img.shields.io/github/downloads/dx101625/ChatGPT-Flow-LiquidGlass/total?style=flat&labelColor=1e293b&color=0ea5e9&label=Downloads" alt="Downloads" /></a>
   <img src="https://img.shields.io/badge/ChatGPT-1.2026.356-10b981?style=flat&labelColor=1e293b&logo=openai&logoColor=white" alt="ChatGPT 1.2026.356" />
   <img src="https://img.shields.io/badge/Android-13%2B%20AGSL-8b5cf6?style=flat&labelColor=1e293b&logo=android&logoColor=white" alt="Android 13+ AGSL" />
@@ -25,10 +26,6 @@
   <a href="#-兼容性矩阵">兼容矩阵</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">更新日志</a> &nbsp;·&nbsp;
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/issues">问题反馈</a>
-</p>
-
-<p>
-  <sub>基于开源项目 <a href="https://github.com/NorthWolf8192/ChatGPT-Flow">NorthWolf8192/ChatGPT-Flow</a> 深度演进的 Liquid Glass 视觉与性能增强分支</sub>
 </p>
 
 </div>
@@ -141,7 +138,7 @@
 | :--- | :---: | :--- |
 | **背景模式与流光配色** | 极光蓝粉 | 6 套精选双主题流光、Android 12+ Material You 动态取色、或浅色/深色独立双槽 0fps 自定义静态壁纸 |
 | **流光流动速度 / 色彩强度** | `55` / `70%` | 调节动态流光的流动速度（`1–100`）与色彩强度（`0–100%`） |
-| **静态壁纸柔焦 / 阅读遮罩** | `8 dp` / `28%` | 自定义壁纸一次性后台预模糊半径（`0–25 dp`）与阅读遮罩浓度（`0–70%`） |
+| **静态壁纸柔焦 / 阅读遮罩** | `6 dp` / `24%` | 自定义壁纸一次性后台预模糊半径（`0–25 dp`）与阅读遮罩浓度（`0–70%`） |
 | **液态玻璃 & 光学四项** | 开启 | 独立调节输入框透明度（`96%`）、边缘折射（`78%`）、光谱色散（`68%`）与镜面高光（`76%`） |
 | **用户消息气泡 / 代码块玻璃** | 开启 | 为对话区用户气泡与 Markdown 代码块启用纯背景 GPU 缓存液态玻璃 |
 | **AI 思考呼吸光边** | 开启 | AI 思考与流式生成期间在输入框边缘呈现彩色呼吸光边，结束后自动归 0fps |
@@ -190,7 +187,7 @@ python3 build.py --android-jar /path/to/android.jar
 
 ## 🙏 致谢与开源许可
 
-- **上游项目**：本仓库 Fork 自 [NorthWolf8192/ChatGPT-Flow](https://github.com/NorthWolf8192/ChatGPT-Flow)，感谢原作者奠定的基础架构与 Compose 符号适配方案。
+- **致谢 ChatGPT-Flow**：感谢 [NorthWolf8192/ChatGPT-Flow](https://github.com/NorthWolf8192/ChatGPT-Flow) 奠定的早期基础架构与 Compose 符号适配思路。
 - **光学折射算法**：圆角距离场与折射曲线改编自 [Kyant0/AndroidLiquidGlass（Backdrop 2.0.1）](https://github.com/Kyant0/AndroidLiquidGlass/tree/2.0.1)（Copyright 2025 Kyant，[Apache License 2.0](docs/licenses/Apache-2.0.txt)）。
 - **界面参考与工具链**：设置页视觉风格参考 [OShin](https://github.com/suqi8/OShin)；感谢 `libxposed`、`LSPosed`、`apktool`、`R8` 与 `uber-apk-signer`。
 - **开源协议**：本项目遵循 [MIT License](LICENSE)。

@@ -12,4 +12,5 @@ package/classes*.dex
 *.idsig
 .env
 AGENTS.local.md
+TODO.md
 __pycache__/

@@ -1,6 +1,6 @@
 # ChatGPT Flow · Liquid Glass 项目协作与开发指南
 
-本文件是 `ChatGPT-Flow-LiquidGlass` 开源仓库的长期维护上下文。**每次开启新会话处理本项目时，先阅读本文件与 [TODO.md](TODO.md)**（如存在本机私有文件 `AGENTS.local.md`，一并读取本机路径与构建命令），无需追溯冗长历史对话。
+本文件是 `ChatGPT-Flow-LiquidGlass` 开源仓库的长期维护上下文。**每次开启新会话处理本项目时，先阅读本文件**（如存在本机维护文件 `TODO.md` 与 `AGENTS.local.md`，一并读取当前待办、本机路径与构建命令），无需追溯冗长历史对话。
 
 ## 1. 项目概览与架构前提
 

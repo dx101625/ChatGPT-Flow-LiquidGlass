@@ -5,7 +5,7 @@
 ## 1. 项目概览与架构前提
 
 - **模块包名**：`io.github.dx101625.chatgptflow.liquidglass`
-- **目标宿主**：`com.openai.chatgpt`（当前完整验证适配至 `1.2026.356` / `versionCode: 2635606`，支持热更自动放行与未收录新版运行时兜底）
+- **目标宿主**：`com.openai.chatgpt`（当前完整验证适配至 `1.2026.363` / `versionCode: 2636300`，支持热更自动放行与未收录新版运行时兜底）
 - **运行要求**：Android 12L–16（API 32–36），4D AGSL 液态玻璃推荐 Android 13+（API 33+），LSPosed（`libxposed` API 102）
 - **核心架构约束（务必遵守）**：
   - **纯 Java（`-source 8 -target 8`）、零 Gradle、零第三方运行时依赖**；通过根目录 `build.py` + `Compile.java` + `tools/`（`r8.jar`、`apktool.jar`、`signer.jar`、`xposed.jar`）直接编译打包。

@@ -27,7 +27,13 @@ final class ComposeAutoDiscovery {
             Map<String, String> map = new HashMap<>();
 
             Class<?> acv = Class.forName("androidx.compose.ui.platform.AndroidComposeView", false, loader);
-            Class<?> layoutNode = Class.forName("androidx.compose.ui.node.LayoutNode", false, loader);
+            Class<?> layoutNode;
+            try {
+                layoutNode = Class.forName("androidx.compose.ui.node.LayoutNode", false, loader);
+            } catch (ClassNotFoundException obfuscated) {
+                layoutNode = acv.getDeclaredMethod("getRoot").getReturnType();
+            }
+            map.put("androidx.compose.ui.node.LayoutNode", layoutNode.getName());
             Class<?> ownerClass = Class.forName("androidx.compose.ui.node.Owner", false, loader);
             Class<?> function2 = Class.forName("kotlin.jvm.functions.Function2", false, loader);
 
@@ -177,8 +183,22 @@ final class ComposeAutoDiscovery {
             // 8. SentryTagModifierNodeElement -> Modifier.Node (f5i0)
             try {
                 Class<?> sentryElem = Class.forName("io.sentry.compose.SentryModifier$SentryTagModifierNodeElement", false, loader);
-                Method create = sentryElem.getDeclaredMethod("create");
-                Class<?> modNode = create.getReturnType().getSuperclass();
+                Class<?> modNode = null;
+                try {
+                    Method create = sentryElem.getDeclaredMethod("create");
+                    modNode = create.getReturnType().getSuperclass();
+                } catch (NoSuchMethodException obfuscated) {
+                    for (Method m : sentryElem.getDeclaredMethods()) {
+                        if (Modifier.isStatic(m.getModifiers()) || m.getParameterTypes().length != 0) continue;
+                        Class<?> ret = m.getReturnType();
+                        if (ret.isPrimitive() || ret == Object.class || ret == String.class) continue;
+                        Class<?> cand = looksLikeModifierNode(ret) ? ret : ret.getSuperclass();
+                        if (looksLikeModifierNode(cand)) {
+                            modNode = cand;
+                            break;
+                        }
+                    }
+                }
                 if (modNode != null && modNode != Object.class) {
                     map.put("f5i0", modNode.getName());
                     for (Field f : modNode.getDeclaredFields()) {
@@ -202,6 +222,18 @@ final class ComposeAutoDiscovery {
             Log.w(TAG, "Runtime Compose auto-discovery failed cleanly", error);
             return null;
         }
+    }
+
+    private static boolean looksLikeModifierNode(Class<?> cls) {
+        if (cls == null || cls == Object.class || cls.isInterface() || cls.isPrimitive()) return false;
+        int selfFields = 0;
+        int boolFields = 0;
+        for (Field f : cls.getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers())) continue;
+            if (f.getType() == cls) selfFields++;
+            else if (f.getType() == boolean.class) boolFields++;
+        }
+        return selfFields >= 2 && boolFields >= 4;
     }
 
     private static boolean probeCanvasMethods(Class<?> androidCanvas, Field nativeCanvasField,

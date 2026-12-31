@@ -8,15 +8,20 @@ public final class RenderSession {
     private boolean resumed;
     private long generation;
 
-    public void resume(Object activity) {
+    /** The Activity hook and application callback can report the same transition. */
+    public boolean resume(Object activity) {
+        if (activity == null || (resumed && owner.get() == activity)) return false;
         owner = new WeakReference<>(activity);
         resumed = true;
         generation++;
+        return true;
     }
 
-    public void pause() {
+    public boolean pause() {
+        if (!resumed) return false;
         resumed = false;
         generation++;
+        return true;
     }
 
     public void destroy() {

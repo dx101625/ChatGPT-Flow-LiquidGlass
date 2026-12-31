@@ -55,7 +55,7 @@ public final class FlowModule extends XposedModule {
     private float touchDownX, touchDownY;
     private boolean touchDragged, touchInIgnoredChrome;
     private volatile boolean enabled = true;
-    private volatile boolean frostedEnabled = true;
+    private volatile boolean frostedEnabled = GlassPolicy.DEFAULT_FROSTED;
     private volatile boolean liquidGlassEnabled = true;
     private volatile boolean footerFrosted = true;
     private volatile boolean performanceMode = true;
@@ -90,7 +90,7 @@ public final class FlowModule extends XposedModule {
     private final ExecutorService wallpaperExecutor = newSingleDaemonExecutor("flow-wallpaper-worker");
     private long aiStartedAt;
     private long aiActiveUntil;
-    private volatile int glassBlur=22,glassTint=38;
+    private volatile int glassBlur = GlassPolicy.DEFAULT_BLUR_DP, glassTint = GlassPolicy.DEFAULT_TINT;
     private volatile ComposerOptics composerOptics = ComposerOptics.DEFAULT;
     private GlassHooks glass;
     private volatile boolean imeCompat;
@@ -395,6 +395,7 @@ public final class FlowModule extends XposedModule {
     }
 
     private void pauseRendering(){
+        if (!renderSession.pause()) return;
         glassPress.reset();
         if (glass != null) glass.clearPressedNode();
         tabBarDrag.reset();
@@ -405,7 +406,6 @@ public final class FlowModule extends XposedModule {
         touchInIgnoredChrome = false;
         aiActiveUntil = 0L;
         aiStartedAt = 0L;
-        renderSession.pause();
         if (scheduled) {
             scheduled = false;
             scheduledDelayed = false;
@@ -948,7 +948,8 @@ public final class FlowModule extends XposedModule {
     }
 
     private void onResume(Activity a) {
-        activity = new WeakReference<>(a); renderSession.resume(a);
+        if (!renderSession.resume(a)) return;
+        activity = new WeakReference<>(a);
         animationTime=SystemClock.uptimeMillis();
         try {
             int actual = a.getPackageManager().getPackageInfo("com.openai.chatgpt", 0).versionCode;
@@ -1053,13 +1054,13 @@ public final class FlowModule extends XposedModule {
                 int compat = cursor.getColumnIndex("ime_compat");
                 boolean ic = compat >= 0 && cursor.getInt(compat) != 0;
                 int g = cursor.getColumnIndex("glass_enabled");
-                boolean fe = g < 0 || cursor.getInt(g) != 0;
+                boolean fe = g < 0 ? GlassPolicy.DEFAULT_FROSTED : cursor.getInt(g) != 0;
                 int liquid = cursor.getColumnIndex("liquid_glass");
                 boolean lge = liquid < 0 || cursor.getInt(liquid) != 0;
                 int blur = cursor.getColumnIndex("glass_blur");
-                int gb = blur < 0 ? 22 : Palette.clamp(cursor.getInt(blur), 0, 60);
+                int gb = blur < 0 ? GlassPolicy.DEFAULT_BLUR_DP : Palette.clamp(cursor.getInt(blur), 0, 60);
                 int tint = cursor.getColumnIndex("glass_tint");
-                int gt = tint < 0 ? 38 : Palette.clamp(cursor.getInt(tint), 0, 100);
+                int gt = tint < 0 ? GlassPolicy.DEFAULT_TINT : Palette.clamp(cursor.getInt(tint), 0, 100);
                 int transparency = cursor.getColumnIndex(ComposerOptics.TRANSPARENCY_KEY);
                 int refraction = cursor.getColumnIndex(ComposerOptics.REFRACTION_KEY);
                 int dispersion = cursor.getColumnIndex(ComposerOptics.DISPERSION_KEY);
@@ -1164,10 +1165,10 @@ public final class FlowModule extends XposedModule {
                     Palette.clamp(m.getInt("speed", 55), 1, 100),
                     Palette.clamp(m.getInt("strength", 70), 0, 100),
                     m.getBoolean("ime_compat", false),
-                    m.getBoolean("glass_enabled", true),
+                    m.getBoolean("glass_enabled", GlassPolicy.DEFAULT_FROSTED),
                     m.getBoolean("liquid_glass", true),
-                    Palette.clamp(m.getInt("glass_blur", 22), 0, 60),
-                    Palette.clamp(m.getInt("glass_tint", 38), 0, 100),
+                    Palette.clamp(m.getInt("glass_blur", GlassPolicy.DEFAULT_BLUR_DP), 0, 60),
+                    Palette.clamp(m.getInt("glass_tint", GlassPolicy.DEFAULT_TINT), 0, 100),
                     Palette.clamp(m.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY), 0, 100),
                     Palette.clamp(m.getInt(ComposerOptics.REFRACTION_KEY, ComposerOptics.DEFAULT_REFRACTION), 0, 100),
                     Palette.clamp(m.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION), 0, 100),
@@ -1367,7 +1368,10 @@ public final class FlowModule extends XposedModule {
     void glassDeopt(Method method) { deoptimize(method); }
     void glassError(String message,Throwable error) { logOnce(message,error); }
     boolean flowVisualsEnabled() { return enabled && versionOk; }
-    boolean frostedConfigured() { return renderSession.visualsAllowed(enabled,frostedEnabled,versionOk); }
+    boolean frostedConfigured() {
+        boolean frost = GlassPolicy.useFrostedControls(android.os.Build.VERSION.SDK_INT, liquidGlassEnabled, frostedEnabled);
+        return renderSession.visualsAllowed(enabled, frost, versionOk);
+    }
     boolean liquidGlassConfigured() {
         return android.os.Build.VERSION.SDK_INT >= 33
                 && renderSession.featureAllowed(liquidGlassEnabled,versionOk);

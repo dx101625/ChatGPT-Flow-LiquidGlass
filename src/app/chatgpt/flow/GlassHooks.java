@@ -1355,12 +1355,12 @@ final class GlassHooks {
         }else{
             installLegacyGradientOwnership(modifier,collect,collectTop,collectSettings,collectSidebar);
         }
-        Method create=gradientElement.getDeclaredMethod("create");create.setAccessible(true);
+        Method create=symbols.method("bu00","create");create.setAccessible(true);
         module.glassHook(create,chain->{
             Object node=chain.proceed();footerGradients.bind(chain.getThisObject(),node);
             topGradients.bind(chain.getThisObject(),node);settingsGradients.bind(chain.getThisObject(),node);sidebarGradients.bind(chain.getThisObject(),node);return node;
         });
-        Method update=gradientElement.getDeclaredMethod("update",symbols.type("f5i0"));update.setAccessible(true);
+        Method update=symbols.method("bu00","update",symbols.type("f5i0"));update.setAccessible(true);
         module.glassHook(update,chain->{
             Object result=chain.proceed();footerGradients.bind(chain.getThisObject(),chain.getArg(0));
             topGradients.bind(chain.getThisObject(),chain.getArg(0));settingsGradients.bind(chain.getThisObject(),chain.getArg(0));sidebarGradients.bind(chain.getThisObject(),chain.getArg(0));return result;

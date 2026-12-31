@@ -1,5 +1,17 @@
 # 更新记录
 
+## 2.1.4-1231
+
+- **全面精确适配 ChatGPT `1.2026.363`（`versionCode: 2636300`）**：
+  - 完整适配 `363` 新一轮 R8 混淆变更（包括首次被混淆的 `LayoutNode` 与 `ModifierNodeElement.create/update`，以及 `io.sentry.compose.d`、`BUILD_2636300` 全套流光、液态玻璃、底栏胶囊、侧边栏选中对话、边缘渐变与原生阴影清除符号），双版本真实 DEX 67 项反射与签名校验 0 错误；
+  - 同步增强 `ComposeAutoDiscovery` 运行时兜底能力，面对后续同样混淆 `LayoutNode` / `ModifierNodeElement` 的新版也可自动探测生效；
+  - 适配 `363` 新增 `SearchPillLayout` 搜索胶囊与新版音频录音面板波形隔离（`AudioAttachmentRecordingPanel` / `RetainedAudioRecordingPanel`）；
+- **液态玻璃开关一致性与生命周期体验优化**：
+  - 修复 Android 13–16 在部分预设或导入旧配置后关闭「液态玻璃」总开关仍残留旧磨砂底板的问题，关闭后按钮与输入框完整恢复原生材质，Android 12L 默认磨砂参数保持一致；
+  - 消除同一次前后台切换中 Activity Hook 与 `ActivityLifecycleCallbacks` 重复触发恢复/暂停的问题，减少切回前台时的重复重绘；
+- **APK 体积大幅瘦身与纯净构建**：
+  - 内置源码归档排除 README 演示图，安装包体积从约 `3.1 MB` 精简至约 `0.8 MB`；构建过程全面切换至独立临时目录并排除历史残留 DEX/Class，同步精简三语模块简介文案（全部 11 组单元测试通过）。
+
 ## 2.1.3-1230
 
 - **重点修复：用户消息气泡与代码块四角液态玻璃高光断边（[#6](https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/issues/6)）**：

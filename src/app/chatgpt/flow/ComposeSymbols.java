@@ -17,7 +17,8 @@ public final class ComposeSymbols {
             2634224,
             2634919,
             2634921,
-            2635606
+            2635606,
+            2636300
     };
     static final int BUILD_WITH_SHARED_GRADIENT = 2631421;
 
@@ -365,6 +366,39 @@ public final class ComposeSymbols {
             "base_scaffold#b yga#b", "tabbar_pill_elem atx0",
             "sidebar_sel#g b6b1#g", "sidebar_sel_caller#e qsj1#f");
 
+    private static final Map<String, String> BUILD_2636300 = aliases(
+            "g5i0 cwr0", "g5i0#C cwr0#A", "a1q ior", "k771 snj1", "pib0 h3k0",
+            "akf akh", "yjf zjh", "f5i0 bwr0", "b600 v370", "wjf xjh",
+            "ec60 old0", "qwj0 kst0",
+            "qwj0#R kst0#T",
+            "qwj0#e1 kst0#k1",
+            "qwj0#a1 kst0#i1",
+            "qwj0.W1 a2",
+            "ol2 g93", "ol2#s g93#q", "ol2#o g93#n",
+            "ew2 wj3", "sw2 ik3", "y6x u300", "p550 tac0",
+            "vox0 h091", "vox0_impl sak0", "edge_enum et70",
+            "x3t0#c sb3#E", "isv0#a utm1#k", "mut#f oaw#g", "cja0#x sb3#x",
+            "o500 k370", "io.sentry.compose.e io.sentry.compose.d",
+            "bl7#F qx81#B", "kha0#a0 fhg#c0",
+            "androidx.compose.ui.node.LayoutNode f3k0",
+            "androidx.compose.ui.node.LayoutNode.N1 P1",
+            "androidx.compose.ui.node.LayoutNode.o p",
+            "androidx.compose.ui.node.LayoutNode#F f3k0#w",
+            "t0u zhw", "t0u#l zhw#q", "yd01 t3c1", "tpb0 dak0", "ijn0 ajv0",
+            "j3c1 sfp1", "dt51 x8w", "lqf0#J kts#F", "grf1#e mlt1#c", "x6z0 moa1",
+            "bu00 gt70", "bu00#create gt70#d", "bu00#update gt70#i",
+            "au00 ft70", "au00#W0 ft70#Z0", "au00#w1 ft70#y1", "vb6#z a3k0#x",
+            "p5y0 pl91", "r5y0 rl91", "nbf1#c jkt1#d",
+            "v0v sgw", "zsa0 msh0", "om50 zdw0", "c1c0#o jmy#i", "xx91 vfh1",
+            "nst y8w",
+            "g780#invoke xi3#invoke", "yz6#invoke hnq1#k", "wnd0 cf50",
+            "cim0#d ujo0#b", "bf71 bt70", "bf71#W0 bt70#Z0",
+            "h0u wlt", "h0u#W0 wlt#Z0", "ob60 y870", "ob60_alt bra1",
+            "dgc0 qld0", "dgc0#m qld0#n", "dgc0#o qld0#p", "dgc0#p qld0#q", "dgc0#t qld0#u",
+            "egc0 rld0",
+            "base_scaffold#b vga#b", "tabbar_pill_elem diy0",
+            "sidebar_sel#g f1c1#g", "sidebar_sel_caller#e vsb#g");
+
     final int build;
     final boolean autoDiscovered;
     private final ClassLoader loader;
@@ -386,6 +420,8 @@ public final class ComposeSymbols {
     }
 
     static ComposeSymbols select(ClassLoader loader) throws ReflectiveOperationException {
+        ComposeSymbols build2636300 = new ComposeSymbols(loader, 2636300, BUILD_2636300);
+        if (build2636300.matches()) return build2636300;
         ComposeSymbols build2635606 = new ComposeSymbols(loader, 2635606, BUILD_2635606);
         if (build2635606.matches()) return build2635606;
         ComposeSymbols build2634921 = new ComposeSymbols(loader, 2634921, BUILD_2634921);
@@ -426,7 +462,7 @@ public final class ComposeSymbols {
         if (discovered != null && !discovered.isEmpty()) {
             return new ComposeSymbols(loader, 0, Collections.unmodifiableMap(discovered), true);
         }
-        throw new ClassNotFoundException("No Compose mapping matched builds 2630709..2635606 and auto-discovery failed");
+        throw new ClassNotFoundException("No Compose mapping matched builds 2630709..2636300 and auto-discovery failed");
     }
 
     boolean usesSharedGradient() {
@@ -438,7 +474,7 @@ public final class ComposeSymbols {
     }
 
     boolean uses328Signatures() {
-        return build == 2632815 || build == 2633521 || build == 2634224 || build == 2634919 || build == 2634921 || build == 2635606;
+        return build == 2632815 || build == 2633521 || build == 2634224 || build == 2634919 || build == 2634921 || build == 2635606 || build == 2636300;
     }
 
     boolean hasAlias(String owner, String member) {

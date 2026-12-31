@@ -44,7 +44,7 @@ public final class SettingsProvider extends ContentProvider {
     static synchronized boolean liquidGlassEnabled(SharedPreferences prefs) {
         ensureClearDefaults(prefs);
         if (!prefs.contains(LIQUID_GLASS_PREF)) {
-            boolean previous = prefs.getBoolean("glass_enabled", true) && prefs.getBoolean("liquid_glass", true);
+            boolean previous = prefs.getBoolean("glass_enabled", GlassPolicy.DEFAULT_FROSTED) && prefs.getBoolean("liquid_glass", true);
             prefs.edit().putBoolean(LIQUID_GLASS_PREF, previous).apply();
             return previous;
         }
@@ -77,9 +77,9 @@ public final class SettingsProvider extends ContentProvider {
                 Palette.clamp(p.getInt("speed", 55), 1, 100),
                 Palette.clamp(p.getInt("strength", 70), 0, 100),
                 p.getBoolean("ime_compat", false) ? 1 : 0,
-                p.getBoolean("glass_enabled", true) ? 1 : 0,
-                Palette.clamp(p.getInt("glass_blur", 22), 0, 60),
-                Palette.clamp(p.getInt("glass_tint", 38), 0, 100),
+                p.getBoolean("glass_enabled", GlassPolicy.DEFAULT_FROSTED) ? 1 : 0,
+                Palette.clamp(p.getInt("glass_blur", GlassPolicy.DEFAULT_BLUR_DP), 0, 60),
+                Palette.clamp(p.getInt("glass_tint", GlassPolicy.DEFAULT_TINT), 0, 100),
                 p.getBoolean("footer_frosted", true) ? 1 : 0,
                 liquidGlassEnabled(p) ? 1 : 0,
                 Palette.clamp(p.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY), 0, 100),

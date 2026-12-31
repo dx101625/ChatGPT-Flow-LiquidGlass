@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ChatGPT Flow · Liquid Glass</string>
-    <string name="module_description">Adds customizable Liquid Glass optics, curated flow palettes, static wallpaper, and typing effects to ChatGPT for Android (libxposed API 102).</string>
+    <string name="module_description">Adds curated flow palettes, dual light/dark wallpapers, 4D Apple-style AGSL Liquid Glass (including bubbles &amp; code blocks), and typing effects to ChatGPT for Android (libxposed API 102).</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#8F6BEF</item>

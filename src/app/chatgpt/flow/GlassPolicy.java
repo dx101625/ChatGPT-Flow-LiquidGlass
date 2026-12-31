@@ -7,6 +7,10 @@ public final class GlassPolicy {
             COMPOSER_MENU = 9, MODE_TRACK = 10, PILL = 11, SETTINGS_CARD = 12,
             TAB_BAR = 13, USER_BUBBLE = 14, CODE_BLOCK = 15;
 
+    static final boolean DEFAULT_FROSTED = true;
+    static final int DEFAULT_BLUR_DP = 22;
+    static final int DEFAULT_TINT = 38;
+
     private GlassPolicy() {}
 
     // WindowManager.LayoutParams.TYPE_APPLICATION_ABOVE_SUB_PANEL is hidden in the public SDK.
@@ -72,7 +76,7 @@ public final class GlassPolicy {
         return tag.equals("ConversationSearchBar") || tag.equals("ConversationSearchPill")
                 || tag.equals("SettingsSearchBar") || tag.equals("BottomSearchBar")
                 || tag.equals("BottomSearchBarLayout") || tag.equals("DirectorySearchEntry")
-                || tag.equals("SearchBarRow")
+                || tag.equals("SearchBarRow") || tag.equals("SearchPillLayout")
                 || tag.equals("PluginsDirectorySearchEntry") || tag.equals("ScheduledAutomationsSearchBar")
                 || tag.equals("SearchBar") || tag.equals("SimpleSearchBar")
                 || tag.equals("SuggestionPill") || tag.equals("BusinessProfileStarterPill")
@@ -300,6 +304,7 @@ public final class GlassPolicy {
         return tag.contains("Waveform")
                 || tag.contains("DictationPanel")
                 || tag.contains("AudioVisualizer")
+                || tag.contains("RecordingPanel")
                 || tag.equals("RecordingPanelWaveformImpl")
                 || tag.equals("ComposerDictationWaveform")
                 || tag.equals("SearchDictationPanel");
@@ -314,6 +319,12 @@ public final class GlassPolicy {
                 || kind == MODE_TRACK || kind == SELECTED_TAB || kind == COMPOSER_MENU
                 || kind == MENU || kind == PILL || kind == SETTINGS_CARD || kind == TAB_BAR
                 || kind == USER_BUBBLE || kind == CODE_BLOCK;
+    }
+
+    /** Android 12L has its own frost switch. On newer systems the master switch
+     * also disables the legacy fallback, including for saved configurations. */
+    public static boolean useFrostedControls(int sdk, boolean liquidEnabled, boolean frostedEnabled) {
+        return frostedEnabled && (sdk < 33 || liquidEnabled);
     }
 
     public static boolean materialEnabled(int kind, boolean frosted, boolean liquid) {

@@ -21,7 +21,7 @@ public final class ConfigBackup {
             SettingsProvider.AI_THINKING_RIM_KEY, SettingsProvider.TYPING_EFFECTS_KEY
     };
     private static final boolean[] BOOL_DEFAULTS = {
-            true, true, true, true, false, true, false, false,
+            true, GlassPolicy.DEFAULT_FROSTED, true, true, false, true, false, false,
             true, true, true, true
     };
 
@@ -32,7 +32,7 @@ public final class ConfigBackup {
             Palette.WALLPAPER_BLUR_KEY, Palette.WALLPAPER_VEIL_KEY
     };
     private static final int[] INT_DEFAULTS = {
-            55, 70, 22, 38,
+            55, 70, GlassPolicy.DEFAULT_BLUR_DP, GlassPolicy.DEFAULT_TINT,
             ComposerOptics.DEFAULT_TRANSPARENCY, ComposerOptics.DEFAULT_REFRACTION,
             ComposerOptics.DEFAULT_DISPERSION, ComposerOptics.DEFAULT_HIGHLIGHT,
             Palette.DEFAULT_WALLPAPER_BLUR, Palette.DEFAULT_WALLPAPER_VEIL

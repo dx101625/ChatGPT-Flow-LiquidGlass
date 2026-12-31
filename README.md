@@ -13,7 +13,7 @@
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases/latest"><img src="https://img.shields.io/github/v/release/dx101625/ChatGPT-Flow-LiquidGlass?style=flat&labelColor=1e293b&color=6366f1&label=Release" alt="Latest Release" /></a>
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/actions/workflows/build.yml"><img src="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/actions/workflows/build.yml/badge.svg?branch=liquid-glass" alt="Build & Test CI" /></a>
   <a href="https://github.com/dx101625/ChatGPT-Flow-LiquidGlass/releases"><img src="https://img.shields.io/github/downloads/dx101625/ChatGPT-Flow-LiquidGlass/total?style=flat&labelColor=1e293b&color=0ea5e9&label=Downloads" alt="Downloads" /></a>
-  <img src="https://img.shields.io/badge/ChatGPT-1.2026.356-10b981?style=flat&labelColor=1e293b&logo=openai&logoColor=white" alt="ChatGPT 1.2026.356" />
+  <img src="https://img.shields.io/badge/ChatGPT-1.2026.363-10b981?style=flat&labelColor=1e293b&logo=openai&logoColor=white" alt="ChatGPT 1.2026.363" />
   <img src="https://img.shields.io/badge/Android-13%2B%20AGSL-8b5cf6?style=flat&labelColor=1e293b&logo=android&logoColor=white" alt="Android 13+ AGSL" />
   <img src="https://img.shields.io/badge/LSPosed-API%20102-475569?style=flat&labelColor=1e293b" alt="LSPosed API 102" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat&labelColor=1e293b" alt="MIT License" /></a>
@@ -118,7 +118,7 @@
 | :--- | :--- |
 | **Android 版本** | Android 12L（API 32）及以上；**4D AGSL 液态玻璃需 Android 13（API 33）及以上** |
 | **Xposed 框架** | 支持现代 `libxposed` API 102 的 LSPosed |
-| **已精确验证版本** | `1.2026.356`（`2635606`）· `1.2026.349`（`2634919` / `2634921`）· `1.2026.342`（`2634224`）· `1.2026.335`（`2633521`）· `1.2026.328`（`2632815`）· `1.2026.321`（`2632100`–`2632129`）· `1.2026.314`（`2631421`–`2631432`）· `1.2026.307`（`2630709`–`2630718`） |
+| **已精确验证版本** | `1.2026.363`（`2636300`）· `1.2026.356`（`2635606`）· `1.2026.349`（`2634919` / `2634921`）· `1.2026.342`（`2634224`）· `1.2026.335`（`2633521`）· `1.2026.328`（`2632815`）· `1.2026.321`（`2632100`–`2632129`）· `1.2026.314`（`2631421`–`2631432`）· `1.2026.307`（`2630709`–`2630718`） |
 | **目标包名** | `com.openai.chatgpt` |
 | **模块包名** | `io.github.dx101625.chatgptflow.liquidglass`（独立包名，首次启动自动迁移旧版设置） |
 

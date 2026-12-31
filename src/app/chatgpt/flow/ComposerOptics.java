@@ -16,7 +16,6 @@ public final class ComposerOptics {
     public static final int DEFAULT_HIGHLIGHT = 76;
 
     private static final float CLEAR_AT = .90f;
-    static final int CLEAR_TINT = 6;
     static final ComposerOptics DEFAULT = new ComposerOptics(
             DEFAULT_TRANSPARENCY, DEFAULT_REFRACTION, DEFAULT_DISPERSION, DEFAULT_HIGHLIGHT);
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ChatGPT 流光 · 液态玻璃</string>
-    <string name="module_description">为 ChatGPT Android 带来流光背景、无雾化液态玻璃折射、静态壁纸与输入动效（libxposed API 102）。</string>
+    <string name="module_description">为 Android 版 ChatGPT 带来精选流光、深浅双壁纸、4D Apple 风格 AGSL 液态玻璃、气泡与代码块玻璃及输入动效（libxposed API 102）。</string>
 </resources>

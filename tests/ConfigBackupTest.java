@@ -10,6 +10,10 @@ class ConfigBackupTest {
     }
 
     public static void main(String[] args) {
+        Map<String, Object> defaults = ConfigBackup.parse(ConfigBackup.serialize(null));
+        ok(Boolean.TRUE.equals(defaults.get("glass_enabled")), "Default 12L frost is enabled");
+        ok(Integer.valueOf(22).equals(defaults.get("glass_blur")), "Default blur is 22dp");
+        ok(Integer.valueOf(38).equals(defaults.get("glass_tint")), "Default tint is 38 percent");
         Map<String, Object> input = new HashMap<>();
         input.put("enabled", false);
         input.put("liquid_glass_independent", true);
@@ -21,6 +25,8 @@ class ConfigBackupTest {
         input.put("ai_thinking_rim_enabled", false);
         input.put("speed", 80);
         input.put("strength", 45);
+        input.put("glass_enabled", false);
+        input.put("glass_tint", 6);
         input.put("glass_blur", 95); // clamped to 60
         input.put(Palette.WALLPAPER_BLUR_KEY, 40); // clamped to 25
         input.put(Palette.WALLPAPER_VEIL_KEY, 95); // clamped to 70
@@ -42,6 +48,8 @@ class ConfigBackupTest {
         ok(Boolean.FALSE.equals(parsed.get("bubble_glass_enabled")), "Preserves bubble glass toggle");
         ok(Boolean.TRUE.equals(parsed.get("code_block_glass_enabled")), "Preserves code block glass toggle");
         ok(Boolean.FALSE.equals(parsed.get("ai_thinking_rim_enabled")), "Preserves AI rim toggle");
+        ok(Boolean.FALSE.equals(parsed.get("glass_enabled")) && Integer.valueOf(6).equals(parsed.get("glass_tint")),
+                "Older saved frost choices survive export and import");
         ok(Integer.valueOf(60).equals(parsed.get("glass_blur")), "Clamps out-of-range blur radius");
         ok(Integer.valueOf(25).equals(parsed.get(Palette.WALLPAPER_BLUR_KEY)), "Clamps wallpaper blur");
         ok(Integer.valueOf(70).equals(parsed.get(Palette.WALLPAPER_VEIL_KEY)), "Clamps wallpaper veil");

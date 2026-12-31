@@ -1294,11 +1294,11 @@ public final class MainActivity extends Activity {
         } else {
             sectionLabel(parent, t("legacy_section"), "shade");
             LinearLayout legacy = card(parent);
-            toggle(legacy, "shade", BADGE_SLATE, t("legacy_frost"), t("legacy_frost_desc"), "glass_enabled", true);
+            toggle(legacy, "shade", BADGE_SLATE, t("legacy_frost"), t("legacy_frost_desc"), "glass_enabled", GlassPolicy.DEFAULT_FROSTED);
             divider(legacy);
-            slider(legacy, "blur", BADGE_CYAN, t("legacy_blur"), "glass_blur", 22, 0, 60, " dp");
+            slider(legacy, "blur", BADGE_CYAN, t("legacy_blur"), "glass_blur", GlassPolicy.DEFAULT_BLUR_DP, 0, 60, " dp");
             divider(legacy);
-            slider(legacy, "contrast", BADGE_BLUE, t("legacy_tint"), "glass_tint", 38, 0, 100, "%");
+            slider(legacy, "contrast", BADGE_BLUE, t("legacy_tint"), "glass_tint", GlassPolicy.DEFAULT_TINT, 0, 100, "%");
         }
     }
 
@@ -1473,11 +1473,11 @@ public final class MainActivity extends Activity {
                 .putInt("speed", 55)
                 .putInt("strength", 70)
                 .putBoolean("ime_compat", false)
-                .putBoolean("glass_enabled", false)
+                .putBoolean("glass_enabled", GlassPolicy.DEFAULT_FROSTED)
                 .putBoolean("footer_frosted", true)
                 .putBoolean(SettingsProvider.LIQUID_GLASS_PREF, true)
-                .putInt("glass_blur", 22)
-                .putInt("glass_tint", ComposerOptics.CLEAR_TINT)
+                .putInt("glass_blur", GlassPolicy.DEFAULT_BLUR_DP)
+                .putInt("glass_tint", GlassPolicy.DEFAULT_TINT)
                 .putInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY)
                 .putInt(ComposerOptics.REFRACTION_KEY, ComposerOptics.DEFAULT_REFRACTION)
                 .putInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION)
@@ -1747,8 +1747,6 @@ public final class MainActivity extends Activity {
     private void applyOpticalPreset(int transparency, int refraction, int dispersion, int highlight, String message) {
         prefs.edit()
                 .putBoolean(SettingsProvider.LIQUID_GLASS_PREF, true)
-                .putBoolean("glass_enabled", false)
-                .putInt("glass_tint", ComposerOptics.CLEAR_TINT)
                 .putInt(ComposerOptics.TRANSPARENCY_KEY, transparency)
                 .putInt(ComposerOptics.REFRACTION_KEY, refraction)
                 .putInt(ComposerOptics.DISPERSION_KEY, dispersion)
@@ -1758,6 +1756,11 @@ public final class MainActivity extends Activity {
         getContentResolver().notifyChange(SettingsProvider.URI, null);
         reloadAppearancePage();
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean frostedControls(boolean backgroundOn, boolean liquid) {
+        return backgroundOn && GlassPolicy.useFrostedControls(Build.VERSION.SDK_INT, liquid,
+                prefs.getBoolean("glass_enabled", GlassPolicy.DEFAULT_FROSTED));
     }
 
     private void copyDiagnosticsToClipboard() {
@@ -1780,6 +1783,8 @@ public final class MainActivity extends Activity {
         String compatMode = diag.getString("compat_mode", "");
         long hookTime = diag.getLong("hook_time", 0L);
         boolean activeHandshake = hookTime > 0L && installedCode > 0L && hookBuild == installedCode;
+        boolean backgroundOn = prefs.getBoolean("enabled", true);
+        boolean liquid = Build.VERSION.SDK_INT >= 33 && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true);
         String report = DiagnosticsReport.format(
                 VERSION,
                 Build.MANUFACTURER,
@@ -1798,9 +1803,9 @@ public final class MainActivity extends Activity {
                 WallpaperStore.hasWallpaper(this, true),
                 prefs.getInt(Palette.WALLPAPER_BLUR_KEY, Palette.DEFAULT_WALLPAPER_BLUR),
                 prefs.getInt(Palette.WALLPAPER_VEIL_KEY, Palette.DEFAULT_WALLPAPER_VEIL),
-                prefs.getBoolean("enabled", true),
-                Build.VERSION.SDK_INT >= 33 && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true),
-                prefs.getBoolean("glass_enabled", false),
+                backgroundOn,
+                liquid,
+                frostedControls(backgroundOn, liquid),
                 prefs.getBoolean(FlowModule.PERFORMANCE_MODE_KEY, true),
                 prefs.getBoolean(SettingsProvider.BUBBLE_GLASS_KEY, true),
                 prefs.getBoolean(SettingsProvider.CODE_BLOCK_GLASS_KEY, true),
@@ -1901,7 +1906,7 @@ public final class MainActivity extends Activity {
 
         section(parent, t("about_section_ver"), null);
         LinearLayout versions = card(parent);
-        info(versions, "chatgpt", BADGE_OPENAI, t("about_info_chatgpt"), "1.2026.307 – 1.2026.356");
+        info(versions, "chatgpt", BADGE_OPENAI, t("about_info_chatgpt"), "1.2026.307 – 1.2026.363");
         dividerInset(versions);
         info(versions, "cpu", BADGE_SLATE, t("about_info_builds"), t("about_info_builds_val"));
         dividerInset(versions);
@@ -2620,13 +2625,13 @@ public final class MainActivity extends Activity {
             int base = pDark ? 0xff1b1d24 : 0xfff8f9fc;
             int speed = prefs.getInt("speed", 55);
             float density = getResources().getDisplayMetrics().density;
-            int blurDp = prefs.getInt("glass_blur", 22);
-            int tintPct = prefs.getInt("glass_tint", 38);
-            boolean frosted = prefs.getBoolean("glass_enabled", false);
+            int blurDp = prefs.getInt("glass_blur", GlassPolicy.DEFAULT_BLUR_DP);
+            int tintPct = prefs.getInt("glass_tint", GlassPolicy.DEFAULT_TINT);
             boolean highFps = prefs.getBoolean(FlowModule.HIGH_REFRESH_KEY, false);
             boolean powerSave = !highFps && prefs.getBoolean(FlowModule.PERFORMANCE_MODE_KEY, true);
             boolean liquid = Build.VERSION.SDK_INT >= 33
                     && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true);
+            boolean frosted = frostedControls(on, liquid);
             long time = SystemClock.uptimeMillis();
 
             // Share only this draw's scene. Each lens still samples it at its own position.
@@ -2647,7 +2652,7 @@ public final class MainActivity extends Activity {
             float sy = previewGravity.tiltY();
 
             // 1. Top circular buttons, light/dark preview pill & bottom dock
-            if (liquid || (on && frosted)) {
+            if (liquid || frosted) {
                 if (topLeftBtn != null && topLeftBtn.getWidth() > 0) {
                     viewRectInPreview(topLeftBtn, btnBounds);
                     float r = btnBounds.height() * 0.5f;
@@ -2712,7 +2717,7 @@ public final class MainActivity extends Activity {
                 float ty = hit ? Math.max(-1f, Math.min(1f, sy + sandboxPress.tiltY(density))) : sy;
                 float fx = hit ? sandboxPress.focus(screenL, composerBounds.width()) : 0f;
                 float fy = hit ? sandboxPress.focusY(screenT, composerBounds.height()) : 0f;
-                if ((!on && !liquid) || !material.draw(canvas, "previewComposer", composerBounds, radius, radius, 0, 0,
+                if ((!frosted && !liquid) || !material.draw(canvas, "previewComposer", composerBounds, radius, radius, 0, 0,
                         renderer, getWidth(), getHeight(), base, base, speed, strength, time,
                         density, blurDp, tintPct, false, null, null, liquid ? GlassPolicy.INPUT : GlassPolicy.NONE,
                         p, tx, ty, fx, fy, composerOptics, frosted, powerSave, recorder)) {
@@ -2854,7 +2859,7 @@ public final class MainActivity extends Activity {
             previewCodePaint.setColor(pDark ? 0xff93c5fd : 0xff2563eb);
             c.drawText("val glass = LiquidGlass(", codeBounds.left + dp(12), codeBounds.top + dp(42), previewCodePaint);
             previewCodePaint.setColor(pDark ? 0xffd8b4fe : 0xff7c3aed);
-            String optLine = "  opacity=" + prefs.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY)
+            String optLine = "  clarity=" + prefs.getInt(ComposerOptics.TRANSPARENCY_KEY, ComposerOptics.DEFAULT_TRANSPARENCY)
                     + "%, disp=" + prefs.getInt(ComposerOptics.DISPERSION_KEY, ComposerOptics.DEFAULT_DISPERSION) + "%)";
             c.drawText(optLine, codeBounds.left + dp(12), codeBounds.top + dp(59), previewCodePaint);
         }

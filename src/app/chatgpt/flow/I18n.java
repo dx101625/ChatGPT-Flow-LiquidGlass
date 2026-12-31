@@ -229,7 +229,7 @@ public final class I18n {
                 "Material You");
         put("stat_transparency",
                 "面板透明",
-                "Opacity",
+                "Clarity",
                 "Прозрачн.");
         put("stat_dispersion",
                 "彩虹色散",
@@ -539,9 +539,9 @@ public final class I18n {
                 "Frosted Blur Material",
                 "Гауссово размытие");
         put("legacy_frost_desc",
-                "为侧栏与弹窗提供磨砂模糊效果",
-                "Applies frosted blur to drawers and popups",
-                "Добавляет матовое размытие для меню и боковой панели");
+                "为控件、侧栏与弹窗提供磨砂模糊效果",
+                "Applies frosted blur to controls, drawers, and popups",
+                "Добавляет матовое размытие для элементов, меню и боковой панели");
         put("legacy_blur",
                 "磨砂模糊半径",
                 "Blur Radius",
@@ -641,9 +641,9 @@ public final class I18n {
                 "About Module",
                 "О модуле");
         put("about_intro",
-                "为 ChatGPT 带来 120Hz 原生 VSync 调度、苹果式无雾化液态玻璃折射、多套流光与静态壁纸，以及 AI 思考呼吸光边。",
-                "Brings 120Hz VSync scheduling, crystal-clear Liquid Glass refraction, curated flow palettes, static wallpapers, and an AI thinking rim to ChatGPT.",
-                "Добавляет в ChatGPT плавный рендеринг 120 Гц, прозрачное преломление Liquid Glass, коллекции градиентов, статические обои и свечение при ответе ИИ.");
+                "为 Android 版 ChatGPT 带来 4D Apple 风格 AGSL 液态玻璃（含气泡与代码块）、6 套精选流光与浅深双壁纸、AI 呼吸光边及输入框能量动效，支持静止 0fps 与交互 120Hz 按需调度。",
+                "Brings 4D Apple-style AGSL Liquid Glass (including bubbles & code blocks), curated flow palettes, dual light/dark wallpapers, an AI thinking rim, and typing effects to ChatGPT, with 0fps idle and on-demand 120Hz motion.",
+                "Добавляет в ChatGPT 4D AGSL Liquid Glass (включая пузыри и блоки кода), коллекции градиентов, двойные светлые/тёмные обои, свечение при ответе ИИ и анимации ввода с 0 fps в простое и 120 Гц при взаимодействии.");
         put("about_section_help",
                 "帮助与反馈",
                 "Help & Feedback",
@@ -677,9 +677,9 @@ public final class I18n {
                 "Verified Builds",
                 "Сборки (versionCode)");
         put("about_info_builds_val",
-                "2630709 – 2635606（含自动兼容）",
-                "2630709 – 2635606 (+ auto-compat)",
-                "2630709 – 2635606 (+ автосовм.)");
+                "2630709 – 2636300（含自动兼容）",
+                "2630709 – 2636300 (+ auto-compat)",
+                "2630709 – 2636300 (+ автосовм.)");
         put("about_info_api",
                 "框架接口",
                 "Xposed API",

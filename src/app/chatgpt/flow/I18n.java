@@ -86,6 +86,10 @@ public final class I18n {
                 "用液态玻璃写一段代码",
                 "Write code in Liquid Glass",
                 "Напиши код в Liquid Glass");
+        put("sandbox_user_msg_new_year",
+                "%d 新年快乐，写段液态玻璃",
+                "Happy %d · Liquid Glass",
+                "%d · Код в Liquid Glass");
         put("sandbox_copy_code",
                 "kotlin  ·  复制代码",
                 "kotlin  ·  Copy code",
@@ -783,6 +787,28 @@ public final class I18n {
                 "未找到可用的浏览器打开链接",
                 "No browser available to open the link",
                 "Не найден браузер для открытия ссылки");
+
+        // New Year Easter Egg
+        put("egg_tap_more",
+                "再轻点 %d 次解锁新年彩蛋 ✨",
+                "Tap %d more times for a New Year surprise ✨",
+                "Нажмите ещё %d раза для новогоднего сюрприза ✨");
+        put("egg_title",
+                "%d 新年快乐",
+                "Happy New Year %d",
+                "С Новым %d годом");
+        put("egg_wish_body",
+                "愿每一束流光，都映照清晰的灵感与热爱。\n感谢一路同行，祝你新岁万事顺遂！",
+                "May every flow of light reflect clarity, wonder, and inspiration.\nThank you for being part of the journey!",
+                "Пусть каждый поток света дарит ясность и вдохновение.\nСпасибо, что вы с нами — счастливого Нового года!");
+        put("egg_tap_sky",
+                "轻点上方流光夜空，可继续绽放烟花",
+                "Tap the night sky above to launch more fireworks",
+                "Нажмите на ночное небо выше, чтобы запустить салют");
+        put("egg_btn_close",
+                "收下祝福",
+                "Cheers!",
+                "Спасибо!");
     }
 
     private I18n() {}
@@ -828,6 +854,10 @@ public final class I18n {
         if (LANG_EN.equals(optionCode)) return "English";
         if (LANG_RU.equals(optionCode)) return "Русский";
         return tr(activeLang, "lang_system");
+    }
+
+    public static boolean isNewYearWindow(int monthOneBased, int dayOfMonth) {
+        return monthOneBased == 1 && dayOfMonth >= 1 && dayOfMonth <= 7;
     }
 
     public static String[] typingDemoFrames(String lang) {

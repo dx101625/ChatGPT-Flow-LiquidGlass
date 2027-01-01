@@ -49,6 +49,7 @@ final class GlassHooks {
     private final ThreadLocal<Boolean> buildingSettingsHeader=new ThreadLocal<>();
     private final ThreadLocal<Boolean> buildingSettingsSearch=new ThreadLocal<>();
     private final ThreadLocal<Integer> buildingSidebarEdge=new ThreadLocal<>();
+    private final ThreadLocal<Boolean> buildingPopupMenuItem=new ThreadLocal<>();
     private final FooterGradientRegistry footerGradients=new FooterGradientRegistry();
     private final FooterGradientRegistry topGradients=new FooterGradientRegistry();
     private final FooterGradientRegistry settingsGradients=new FooterGradientRegistry();
@@ -70,11 +71,12 @@ final class GlassHooks {
         final boolean inAiThinking;
         final boolean inAiStreamingText;
         final boolean inWaveform;
+        final boolean inPopupCard;
         CachedKind(Object chain, int kind, boolean sidebar, boolean inSettings,
                    boolean inTabBar, boolean inTabBarContent, boolean inCodexTopBar,
                    boolean inCodexHome, boolean inCodexHostSelector,
                    boolean inSimpleDot, boolean inImagesTab, boolean inDotRoom, boolean inSearchBar,
-                   boolean inAiThinking, boolean inAiStreamingText, boolean inWaveform) {
+                   boolean inAiThinking, boolean inAiStreamingText, boolean inWaveform, boolean inPopupCard) {
             this.chain = chain;
             this.kind = kind;
             this.sidebar = sidebar;
@@ -91,6 +93,7 @@ final class GlassHooks {
             this.inAiThinking = inAiThinking;
             this.inAiStreamingText = inAiStreamingText;
             this.inWaveform = inWaveform;
+            this.inPopupCard = inPopupCard;
         }
     }
     private static final class CachedRadii {
@@ -271,6 +274,7 @@ final class GlassHooks {
         boolean inAiThinking;
         boolean inAiStreamingText;
         boolean inWaveform;
+        boolean inPopupCard;
         Context previous;
         RectF injected;
         RectF composerPainted;
@@ -1017,6 +1021,7 @@ final class GlassHooks {
         }
         installExactSurfaceHooks(modifier,sentry);
         installSidebarSelectedConversationHook(modifier);
+        installPopupMenuContrastHook();
         installPanelPathHook(wrapper,paint);
         installFooterGradientOwnership(modifier,function2);
         installComposerFadeHook(bridge);
@@ -1174,6 +1179,48 @@ final class GlassHooks {
             }
         } catch (Throwable error) {
             module.glassError("Cannot install sidebar selected conversation hook", error);
+        }
+    }
+
+    /** Restore high-contrast primary ink on enabled PopupMenuItem entries in ChatGPT 1.2026.363+. */
+    private void installPopupMenuContrastHook() {
+        if (!symbols.hasAlias("popup_menu_item", "f") || !symbols.hasAlias("popup_menu_alpha", "B0")) return;
+        try {
+            String itemMethodName = symbols.methodName("popup_menu_item", "f");
+            Method itemTarget = null;
+            for (Method m : symbols.methodOwner("popup_menu_item", "f").getDeclaredMethods()) {
+                if (m.getName().equals(itemMethodName) && m.getParameterTypes().length >= 16) {
+                    itemTarget = m;
+                    break;
+                }
+            }
+            Method alphaTarget = symbols.method("popup_menu_alpha", "B0", long.class, boolean.class);
+            if (itemTarget == null || alphaTarget == null) return;
+            itemTarget.setAccessible(true);
+            alphaTarget.setAccessible(true);
+            module.glassHook(itemTarget, chain -> {
+                if (!module.flowVisualsEnabled() && !module.glassConfigured()) return chain.proceed();
+                Boolean previous = buildingPopupMenuItem.get();
+                buildingPopupMenuItem.set(Boolean.TRUE);
+                try {
+                    return chain.proceed();
+                } finally {
+                    if (previous == null) buildingPopupMenuItem.remove();
+                    else buildingPopupMenuItem.set(previous);
+                }
+            });
+            module.glassDeopt(itemTarget);
+            module.glassHook(alphaTarget, chain -> {
+                if (!Boolean.TRUE.equals(buildingPopupMenuItem.get())) return chain.proceed();
+                long packed = (Long) chain.getArg(0);
+                long upgraded = GlassPolicy.popupMenuItemColor(packed);
+                if (upgraded == packed) return chain.proceed();
+                Object[] args = chain.getArgs().toArray();
+                args[0] = upgraded;
+                return chain.proceed(args);
+            });
+        } catch (Throwable error) {
+            module.glassError("Cannot install popup menu contrast hook", error);
         }
     }
 
@@ -2201,7 +2248,7 @@ final class GlassHooks {
             c.inSimpleDot=cached.inSimpleDot;c.inImagesTab=cached.inImagesTab;c.inDotRoom=cached.inDotRoom;
             c.inSearchBar=cached.inSearchBar;
             c.inAiThinking=cached.inAiThinking;c.inAiStreamingText=cached.inAiStreamingText;
-            c.inWaveform=cached.inWaveform;
+            c.inWaveform=cached.inWaveform;c.inPopupCard=cached.inPopupCard;
             return cached.kind;
         }
         Object cursor=node;int kind=GlassPolicy.NONE, ancestry=0;
@@ -2235,8 +2282,9 @@ final class GlassHooks {
         boolean inAiThinking = (ancestry & AI_THINKING_HOST) != 0;
         boolean inAiStreamingText = (ancestry & AI_STREAMING_TEXT_HOST) != 0;
         boolean inWaveform = (ancestry & WAVEFORM_HOST) != 0;
-        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome,inCodexHostSelector,inSimpleDot,inImagesTab,inDotRoom,inSearchBar,inAiThinking,inAiStreamingText,inWaveform));
-        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;c.inCodexHostSelector=inCodexHostSelector;c.inSimpleDot=inSimpleDot;c.inImagesTab=inImagesTab;c.inDotRoom=inDotRoom;c.inSearchBar=inSearchBar;c.inAiThinking=inAiThinking;c.inAiStreamingText=inAiStreamingText;c.inWaveform=inWaveform;
+        boolean inPopupCard = (ancestry & POPUP_CARD) != 0;
+        kinds.put(node,new CachedKind(currentChain,kind,isSidebar,inSettings,inTabBar,inTabBarContent,inCodexTopBar,inCodexHome,inCodexHostSelector,inSimpleDot,inImagesTab,inDotRoom,inSearchBar,inAiThinking,inAiStreamingText,inWaveform,inPopupCard));
+        c.kind=kind;c.sidebar=isSidebar;c.inSettings=inSettings;c.inTabBar=inTabBar;c.inTabBarContent=inTabBarContent;c.inCodexTopBar=inCodexTopBar;c.inCodexHome=inCodexHome;c.inCodexHostSelector=inCodexHostSelector;c.inSimpleDot=inSimpleDot;c.inImagesTab=inImagesTab;c.inDotRoom=inDotRoom;c.inSearchBar=inSearchBar;c.inAiThinking=inAiThinking;c.inAiStreamingText=inAiStreamingText;c.inWaveform=inWaveform;c.inPopupCard=inPopupCard;
         return kind;
     }
     private float[] screenPosition(Object coordinator)throws Exception{
@@ -2393,15 +2441,18 @@ final class GlassHooks {
             boolean inSettings = c.inSettings || liquidRole == GlassPolicy.SETTINGS_CARD;
             float shortSide = Math.min(rect.width(), rect.height());
             boolean compactMenuControl = GlassPolicy.isMenu(liquidRole) && shortSide <= 96f * density;
-            // Pure FlowRenderer backdrop (no body / no WindowBackdrop) for:
+            final boolean pureFlowPopupCard = c.inPopupCard || liquidRole == GlassPolicy.COMPOSER_MENU;
+            // Pure FlowRenderer/Wallpaper backdrop (no body / no WindowBackdrop) for:
             // 1. Composer input pill (prevents chat text from bleeding behind typed text on resume / IME / scroll)
             // 2. Actual full-height Sidebar drawers (tagged SIDEBAR_HOST, never floating + menus)
             // 3. Settings grouped cards & Settings top-bar buttons (eliminates 1s closing Sidebar dark scrim flash)
-            // 4. Compact action buttons inside BottomSheets/Dialogs (prevents Work Composer bleeding into sheet buttons)
+            // 4. Compact action buttons inside BottomSheets/Dialogs & PopupMenuCard / composer attachment popups
+            //    (prevents composer input or bottom tab bar from bleeding/ghosting through popup menu items)
             // 5. Dot/Calpico room top-bar buttons & name pill, plus bottom search bars (搜索插件/搜索项目/搜索任务/搜索设置)
             //    so scrolled list text never refracts behind search placeholders or icons.
             final boolean includeBody = !autoMode && GlassPolicy.includeSceneBody(
-                    liquidRole, sidebarDrawer, inSettings, compactMenuControl, c.inDotRoom || c.inSearchBar || c.sidebar);
+                    liquidRole, sidebarDrawer, inSettings, compactMenuControl || pureFlowPopupCard,
+                    c.inDotRoom || c.inSearchBar || c.sidebar);
             if (c.node != null) {
                 if (includeBody) liveSceneNodes.put(c.node, Boolean.TRUE);
                 else liveSceneNodes.remove(c.node);
@@ -2416,7 +2467,7 @@ final class GlassHooks {
                 }
                 backdrop.drawClipped(rec, left, top, right, bottom, viewportWidth, viewportHeight, base, base,
                         module.flowVisualsEnabled(), module.glassSpeed(), module.glassStrength(), frameTime);
-                return sidebarDrawer;
+                return sidebarDrawer || pureFlowPopupCard;
             };
         }
         float[] customRadii = null;

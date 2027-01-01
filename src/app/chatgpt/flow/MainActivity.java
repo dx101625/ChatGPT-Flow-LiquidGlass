@@ -45,8 +45,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Module settings, diagnostics, floating Liquid Glass bottom bar, and interactive optical sandbox. */
@@ -54,7 +56,12 @@ public final class MainActivity extends Activity {
     private static final long TAB_DURATION = 320;
     private static final int REQUEST_PICK_WALLPAPER_LIGHT = 0x4101;
     private static final int REQUEST_PICK_WALLPAPER_DARK = 0x4102;
-    private static final String VERSION = "2.1.3-1230";
+    private static final String VERSION_FALLBACK = "2.1.5-0101";
+    private static final int EASTER_EGG_TAPS = 5;
+    private static final long EASTER_EGG_TIMEOUT_MS = 1400L;
+    private static final int[] FIREWORK_PALETTE = {
+            0xffffd97d, 0xfffff2c2, 0xff7dd3fc, 0xffc4b5fd, 0xfff9a8d4, 0xff6ee7b7
+    };
     private static final AtomicBoolean RESTARTING = new AtomicBoolean();
     private static final List<String> CONTROL_IDS = Arrays.asList(
             "enabled", "speed", "strength", "glass_enabled", "glass_blur", "glass_tint",
@@ -120,6 +127,12 @@ public final class MainActivity extends Activity {
     private boolean vibratorResolved;
     private boolean primitiveTickSupported;
     private boolean primitiveClickSupported;
+    private String cachedAppVersion;
+    private boolean newYearWindow;
+    private int currentYear = 2027;
+    private int aboutEggTaps;
+    private long aboutEggLastTapMs;
+    private Toast aboutEggToast;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -129,6 +142,9 @@ public final class MainActivity extends Activity {
         int theme = getResources().getIdentifier(dark ? "Theme.Material.NoActionBar" : "Theme.Material.Light.NoActionBar", "style", "android");
         if (theme != 0) setTheme(theme);
         prefs = getSharedPreferences(SettingsProvider.PREFS, 0);
+        Calendar nowCal = Calendar.getInstance();
+        currentYear = Math.max(2027, nowCal.get(Calendar.YEAR));
+        newYearWindow = I18n.isNewYearWindow(nowCal.get(Calendar.MONTH) + 1, nowCal.get(Calendar.DAY_OF_MONTH));
         lang = I18n.resolve(prefs.getString(I18n.PREF_KEY, I18n.LANG_SYSTEM), Locale.getDefault());
         PreferenceMigration.importOnce(this, prefs);
         SettingsProvider.ensureClearDefaults(prefs);
@@ -746,7 +762,7 @@ public final class MainActivity extends Activity {
         brand.setGravity(Gravity.CENTER_VERTICAL);
         TextView word = label("CHATGPT  /  FLOW", 11, muted, true);
         brand.addView(word, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView version = label("v" + VERSION, 11, accent, true);
+        TextView version = label("v" + appVersion(), 11, accent, true);
         version.setPadding(dp(9), dp(4), dp(9), dp(4));
         version.setBackground(round(accentSoft, 10));
         brand.addView(version);
@@ -1786,7 +1802,7 @@ public final class MainActivity extends Activity {
         boolean backgroundOn = prefs.getBoolean("enabled", true);
         boolean liquid = Build.VERSION.SDK_INT >= 33 && prefs.getBoolean(SettingsProvider.LIQUID_GLASS_PREF, true);
         String report = DiagnosticsReport.format(
-                VERSION,
+                appVersion(),
                 Build.MANUFACTURER,
                 Build.MODEL,
                 Build.VERSION.RELEASE,
@@ -1869,6 +1885,9 @@ public final class MainActivity extends Activity {
         space(hero, 22);
 
         HeroAppIcon heroIcon = new HeroAppIcon(20);
+        heroIcon.setClickable(true);
+        heroIcon.setFocusable(true);
+        heroIcon.setOnClickListener(v -> onAboutIconTapped(heroIcon));
         hero.addView(heroIcon, new LinearLayout.LayoutParams(dp(74), dp(74)));
         space(hero, 14);
 
@@ -1877,7 +1896,7 @@ public final class MainActivity extends Activity {
         hero.addView(appTitle);
         space(hero, 6);
 
-        TextView verLine = label(tf("about_ver_line", VERSION), 13, muted, false);
+        TextView verLine = label(tf("about_ver_line", appVersion()), 13, muted, false);
         verLine.setGravity(Gravity.CENTER);
         hero.addView(verLine);
         space(hero, 4);
@@ -1915,6 +1934,74 @@ public final class MainActivity extends Activity {
         TextView footer = label("ChatGPT Flow · Liquid Glass", 11, muted, false);
         footer.setGravity(Gravity.CENTER);
         parent.addView(footer);
+    }
+
+    private String appVersion() {
+        if (cachedAppVersion != null) return cachedAppVersion;
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (info != null && info.versionName != null && !info.versionName.trim().isEmpty()) {
+                cachedAppVersion = info.versionName.trim();
+                return cachedAppVersion;
+            }
+        } catch (Throwable ignored) {
+        }
+        cachedAppVersion = VERSION_FALLBACK;
+        return cachedAppVersion;
+    }
+
+    private void onAboutIconTapped(View iconView) {
+        long now = SystemClock.uptimeMillis();
+        if (now - aboutEggLastTapMs > EASTER_EGG_TIMEOUT_MS) {
+            aboutEggTaps = 0;
+        }
+        aboutEggLastTapMs = now;
+        aboutEggTaps++;
+        if (animationsAllowed()) {
+            iconView.animate().cancel();
+            iconView.setScaleX(0.90f);
+            iconView.setScaleY(0.90f);
+            iconView.animate().scaleX(1f).scaleY(1f).setDuration(240)
+                    .setInterpolator(new OvershootInterpolator(2.4f)).start();
+        }
+        if (aboutEggTaps >= EASTER_EGG_TAPS) {
+            aboutEggTaps = 0;
+            vibrateTactile(iconView, true);
+            if (aboutEggToast != null) {
+                aboutEggToast.cancel();
+                aboutEggToast = null;
+            }
+            showNewYearEasterEggDialog();
+            return;
+        }
+        vibrateTactile(iconView, false);
+        int remaining = EASTER_EGG_TAPS - aboutEggTaps;
+        if (remaining <= 2) {
+            if (aboutEggToast != null) aboutEggToast.cancel();
+            aboutEggToast = Toast.makeText(this, tf("egg_tap_more", remaining), Toast.LENGTH_SHORT);
+            aboutEggToast.show();
+        }
+    }
+
+    private void showNewYearEasterEggDialog() {
+        LinearLayout body = column();
+        body.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        NewYearFireworksView canvasView = new NewYearFireworksView(currentYear);
+        body.addView(canvasView, new LinearLayout.LayoutParams(-1, dp(208)));
+        space(body, 16);
+
+        TextView wish = label(t("egg_wish_body"), 14, text, false);
+        wish.setGravity(Gravity.CENTER);
+        wish.setLineSpacing(dp(4), 1f);
+        body.addView(wish, new LinearLayout.LayoutParams(-1, -2));
+        space(body, 8);
+
+        TextView hint = label(t("egg_tap_sky"), 11, muted, false);
+        hint.setGravity(Gravity.CENTER);
+        body.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+
+        showMiuixDialog(tf("egg_title", currentYear), body, null, t("egg_btn_close"), false, null);
     }
 
     private void showUsageHelpDialog() {
@@ -2817,7 +2904,7 @@ public final class MainActivity extends Activity {
             };
 
             // 1. Simulated right-aligned User Message Bubble (live linked to bubble_glass_enabled)
-            String userMsg = t("sandbox_user_msg");
+            String userMsg = newYearWindow ? tf("sandbox_user_msg_new_year", currentYear) : t("sandbox_user_msg");
             previewTextPaint.setTextSize(dp(12));
             float bubbleTop = dp(64) + yShift;
             float bubbleH = dp(34);
@@ -2867,6 +2954,351 @@ public final class MainActivity extends Activity {
         @Override public void onWindowFocusChanged(boolean focused) {
             super.onWindowFocusChanged(focused);
             if (focused) invalidate();
+        }
+    }
+
+    /** Interactive 120Hz Liquid-Flow New Year fireworks canvas for the About easter egg dialog. */
+    private final class NewYearFireworksView extends View {
+        private static final int MAX_PARTICLES = 160;
+        private static final int MAX_RINGS = 6;
+        private static final int STAR_COUNT = 22;
+
+        private final int year;
+        private final Random rng = new Random();
+        private final Path clipPath = new Path();
+        private final Path starPath = new Path();
+        private final RectF bounds = new RectF();
+        private final RectF pillRect = new RectF();
+
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pillFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pillStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint yearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint subPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private final float[] px = new float[MAX_PARTICLES];
+        private final float[] py = new float[MAX_PARTICLES];
+        private final float[] vx = new float[MAX_PARTICLES];
+        private final float[] vy = new float[MAX_PARTICLES];
+        private final float[] age = new float[MAX_PARTICLES];
+        private final float[] life = new float[MAX_PARTICLES];
+        private final float[] size = new float[MAX_PARTICLES];
+        private final int[] pColor = new int[MAX_PARTICLES];
+        private final int[] pShape = new int[MAX_PARTICLES];
+        private int nextSlot;
+
+        private final float[] rx = new float[MAX_RINGS];
+        private final float[] ry = new float[MAX_RINGS];
+        private final float[] rAge = new float[MAX_RINGS];
+        private final int[] rColor = new int[MAX_RINGS];
+        private int nextRing;
+
+        private final float[] starX = new float[STAR_COUNT];
+        private final float[] starY = new float[STAR_COUNT];
+        private final float[] starPhase = new float[STAR_COUNT];
+        private final float[] starSize = new float[STAR_COUNT];
+
+        private android.graphics.LinearGradient skyGrad;
+        private android.graphics.LinearGradient yearGrad;
+        private android.graphics.RadialGradient auroraCyanGrad;
+        private android.graphics.RadialGradient auroraRoseGrad;
+        private int cachedW, cachedH;
+        private long startMs;
+        private long lastFrameMs;
+        private long nextAutoBurstMs;
+        private boolean introLeftFired, introRightFired, introCenterFired;
+        private boolean running;
+
+        NewYearFireworksView(int year) {
+            super(MainActivity.this);
+            this.year = year;
+            setClickable(true);
+            setFocusable(true);
+
+            particlePaint.setStrokeCap(Paint.Cap.ROUND);
+            ringPaint.setStyle(Paint.Style.STROKE);
+            pillFillPaint.setStyle(Paint.Style.FILL);
+            pillStrokePaint.setStyle(Paint.Style.STROKE);
+            pillStrokePaint.setStrokeWidth(dp(1));
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(dp(1));
+            borderPaint.setColor(0x30ffffff);
+
+            yearPaint.setTextAlign(Paint.Align.CENTER);
+            yearPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            yearPaint.setTextSize(dp(32));
+            yearPaint.setLetterSpacing(0.08f);
+
+            subPaint.setTextAlign(Paint.Align.CENTER);
+            subPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            subPaint.setTextSize(dp(10));
+            subPaint.setLetterSpacing(0.18f);
+            subPaint.setColor(0xccdde8ff);
+
+            for (int i = 0; i < STAR_COUNT; i++) {
+                starX[i] = 0.05f + rng.nextFloat() * 0.90f;
+                starY[i] = 0.07f + rng.nextFloat() * 0.86f;
+                starPhase[i] = rng.nextFloat() * 6.28318f;
+                starSize[i] = 0.9f + rng.nextFloat() * 1.4f;
+            }
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            long now = SystemClock.uptimeMillis();
+            startMs = now;
+            lastFrameMs = now;
+            nextAutoBurstMs = now + 2200L;
+            introLeftFired = false;
+            introRightFired = false;
+            introCenterFired = false;
+            running = true;
+            postInvalidateOnAnimation();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            running = false;
+            super.onDetachedFromWindow();
+        }
+
+        @Override public void onWindowFocusChanged(boolean focused) {
+            super.onWindowFocusChanged(focused);
+            if (focused && running && animationsAllowed()) {
+                lastFrameMs = SystemClock.uptimeMillis();
+                postInvalidateOnAnimation();
+            }
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN && getWidth() > 0 && getHeight() > 0) {
+                spawnBurst(event.getX(), event.getY(), 30);
+                vibrateTactile(this, false);
+                nextAutoBurstMs = SystemClock.uptimeMillis() + 2600L;
+                invalidate();
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        private void spawnBurst(float cx, float cy, int count) {
+            float d = getResources().getDisplayMetrics().density;
+            int primary = FIREWORK_PALETTE[rng.nextInt(FIREWORK_PALETTE.length)];
+            int secondary = FIREWORK_PALETTE[rng.nextInt(FIREWORK_PALETTE.length)];
+            if (secondary == primary) secondary = 0xfffff2c2;
+
+            rx[nextRing] = cx;
+            ry[nextRing] = cy;
+            rAge[nextRing] = 0.001f;
+            rColor[nextRing] = primary;
+            nextRing = (nextRing + 1) % MAX_RINGS;
+
+            for (int i = 0; i < count; i++) {
+                int s = nextSlot;
+                nextSlot = (nextSlot + 1) % MAX_PARTICLES;
+                float angle = (float) ((Math.PI * 2.0 * i) / count + (rng.nextFloat() - 0.5f) * 0.28f);
+                float speed = (36f + rng.nextFloat() * 112f) * d;
+                px[s] = cx;
+                py[s] = cy;
+                vx[s] = (float) Math.cos(angle) * speed;
+                vy[s] = (float) Math.sin(angle) * speed - 18f * d;
+                age[s] = 0.001f;
+                life[s] = 0.78f + rng.nextFloat() * 0.62f;
+                size[s] = (1.6f + rng.nextFloat() * 2.4f) * d;
+                pColor[s] = (i % 3 == 0) ? secondary : ((i % 5 == 0) ? 0xffffffff : primary);
+                pShape[s] = (i % 5 == 0) ? 2 : ((i % 2 == 0) ? 1 : 0);
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float d = getResources().getDisplayMetrics().density;
+            long now = SystemClock.uptimeMillis();
+            boolean animated = animationsAllowed();
+
+            if (w != cachedW || h != cachedH || skyGrad == null) {
+                cachedW = w;
+                cachedH = h;
+                skyGrad = new android.graphics.LinearGradient(
+                        0f, 0f, w, h,
+                        new int[]{0xff0a1026, 0xff141c3d, 0xff1f163b},
+                        new float[]{0f, 0.55f, 1f},
+                        android.graphics.Shader.TileMode.CLAMP);
+                bgPaint.setShader(skyGrad);
+                yearGrad = new android.graphics.LinearGradient(
+                        w * 0.34f, h * 0.38f, w * 0.66f, h * 0.62f,
+                        new int[]{0xfffff7d6, 0xffffd77a, 0xffbde6ff},
+                        new float[]{0f, 0.52f, 1f},
+                        android.graphics.Shader.TileMode.CLAMP);
+                yearPaint.setShader(yearGrad);
+                auroraCyanGrad = new android.graphics.RadialGradient(
+                        0f, 0f, w * 0.46f, 0x3838bdf8, 0x0038bdf8, android.graphics.Shader.TileMode.CLAMP);
+                auroraRoseGrad = new android.graphics.RadialGradient(
+                        0f, 0f, w * 0.48f, 0x34f472b6, 0x00f472b6, android.graphics.Shader.TileMode.CLAMP);
+            }
+
+            long elapsed = now - startMs;
+            if (!introLeftFired) {
+                introLeftFired = true;
+                spawnBurst(w * 0.24f, h * 0.30f, 28);
+            }
+            if (animated && !introRightFired && elapsed >= 260L) {
+                introRightFired = true;
+                spawnBurst(w * 0.76f, h * 0.28f, 28);
+            }
+            if (animated && !introCenterFired && elapsed >= 560L) {
+                introCenterFired = true;
+                spawnBurst(w * 0.50f, h * 0.20f, 26);
+            }
+            if (animated && now >= nextAutoBurstMs) {
+                nextAutoBurstMs = now + 2050L + rng.nextInt(550);
+                float bx = (rng.nextBoolean() ? (0.14f + rng.nextFloat() * 0.22f) : (0.64f + rng.nextFloat() * 0.22f)) * w;
+                float by = (0.18f + rng.nextFloat() * 0.44f) * h;
+                spawnBurst(bx, by, 24);
+            }
+
+            float dt = animated ? Math.min(0.033f, Math.max(0.004f, (now - lastFrameMs) / 1000f)) : 0.22f;
+            lastFrameMs = now;
+            if (!animated && elapsed < 100L) {
+                // Step once for static reduced-motion snapshot
+                stepPhysics(dt, d);
+                startMs = now - 500L;
+            } else if (animated) {
+                stepPhysics(dt, d);
+            }
+
+            int save = canvas.save();
+            bounds.set(0f, 0f, w, h);
+            clipPath.rewind();
+            clipPath.addRoundRect(bounds, dp(20), dp(20), Path.Direction.CW);
+            canvas.clipPath(clipPath);
+
+            // 1. Deep night Liquid Flow sky + drifting aurora halos (zero per-frame allocations)
+            canvas.drawRect(bounds, bgPaint);
+            float t = (now - startMs) * 0.0006f;
+            float ax1 = w * (0.25f + 0.14f * (float) Math.sin(t));
+            float ay1 = h * (0.28f + 0.10f * (float) Math.cos(t * 0.8f));
+            canvas.save();
+            canvas.translate(ax1, ay1);
+            glowPaint.setShader(auroraCyanGrad);
+            canvas.drawCircle(0f, 0f, w * 0.46f, glowPaint);
+            canvas.restore();
+
+            float ax2 = w * (0.76f + 0.12f * (float) Math.cos(t * 0.9f));
+            float ay2 = h * (0.74f + 0.10f * (float) Math.sin(t * 1.1f));
+            canvas.save();
+            canvas.translate(ax2, ay2);
+            glowPaint.setShader(auroraRoseGrad);
+            canvas.drawCircle(0f, 0f, w * 0.48f, glowPaint);
+            canvas.restore();
+            glowPaint.setShader(null);
+
+            // 2. Subtle twinkling background stardust
+            particlePaint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < STAR_COUNT; i++) {
+                float twinkle = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(t * 3.8f + starPhase[i]));
+                particlePaint.setColor(0xffffffff);
+                particlePaint.setAlpha(Math.round(115f * twinkle));
+                canvas.drawCircle(starX[i] * w, starY[i] * h, starSize[i] * d * 0.6f, particlePaint);
+            }
+
+            // 3. Expanding burst shockwave rings
+            for (int i = 0; i < MAX_RINGS; i++) {
+                if (rAge[i] <= 0f || rAge[i] >= 0.65f) continue;
+                float u = rAge[i] / 0.65f;
+                float eased = 1f - (1f - u) * (1f - u);
+                ringPaint.setColor(rColor[i]);
+                ringPaint.setAlpha(Math.round((1f - u) * (1f - u) * 120f));
+                ringPaint.setStrokeWidth(Math.max(1f, (1.8f - u) * d));
+                canvas.drawCircle(rx[i], ry[i], (10f + eased * 54f) * d, ringPaint);
+            }
+
+            // 4. Fireworks particles (glow dots, comet tails, 4-point sparkles)
+            for (int i = 0; i < MAX_PARTICLES; i++) {
+                if (age[i] <= 0f || age[i] >= life[i]) continue;
+                float u = age[i] / life[i];
+                float fade = (1f - u);
+                float alpha = fade * fade;
+                int a255 = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
+                int col = pColor[i];
+
+                if (pShape[i] == 1) {
+                    particlePaint.setStyle(Paint.Style.STROKE);
+                    particlePaint.setColor(col);
+                    particlePaint.setStrokeWidth(Math.max(1.2f, size[i] * (0.42f + 0.58f * fade)));
+                    particlePaint.setAlpha(a255);
+                    float tailScale = 0.055f;
+                    canvas.drawLine(px[i], py[i], px[i] - vx[i] * tailScale, py[i] - vy[i] * tailScale, particlePaint);
+                } else if (pShape[i] == 2) {
+                    float r = size[i] * (0.8f + 0.65f * fade);
+                    particlePaint.setStyle(Paint.Style.FILL);
+                    particlePaint.setColor(col);
+                    particlePaint.setAlpha(a255);
+                    starPath.rewind();
+                    starPath.moveTo(px[i], py[i] - r);
+                    starPath.lineTo(px[i] + r * 0.28f, py[i] - r * 0.28f);
+                    starPath.lineTo(px[i] + r, py[i]);
+                    starPath.lineTo(px[i] + r * 0.28f, py[i] + r * 0.28f);
+                    starPath.lineTo(px[i], py[i] + r);
+                    starPath.lineTo(px[i] - r * 0.28f, py[i] + r * 0.28f);
+                    starPath.lineTo(px[i] - r, py[i]);
+                    starPath.lineTo(px[i] - r * 0.28f, py[i] - r * 0.28f);
+                    starPath.close();
+                    canvas.drawPath(starPath, particlePaint);
+                } else {
+                    float r = size[i] * (0.45f + 0.55f * fade);
+                    particlePaint.setStyle(Paint.Style.FILL);
+                    particlePaint.setColor(col);
+                    particlePaint.setAlpha(Math.round(a255 * 0.26f));
+                    canvas.drawCircle(px[i], py[i], r * 2.1f, particlePaint);
+                    particlePaint.setAlpha(a255);
+                    canvas.drawCircle(px[i], py[i], r, particlePaint);
+                }
+            }
+
+            // 5. Center frosted glass 2027 emblem pill
+            float pillW = Math.min(w - dp(44), dp(178));
+            float pillH = dp(76);
+            float cx = w * 0.5f;
+            float cy = h * 0.55f;
+            pillRect.set(cx - pillW * 0.5f, cy - pillH * 0.5f, cx + pillW * 0.5f, cy + pillH * 0.5f);
+            pillFillPaint.setColor(0x36141b36);
+            canvas.drawRoundRect(pillRect, dp(22), dp(22), pillFillPaint);
+            pillStrokePaint.setColor(0x48ffffff);
+            canvas.drawRoundRect(pillRect, dp(22), dp(22), pillStrokePaint);
+
+            canvas.drawText(String.valueOf(year), cx, cy + dp(4), yearPaint);
+            canvas.drawText("LIQUID GLASS", cx, cy + dp(23), subPaint);
+
+            // Outer glass bezel highlight
+            canvas.drawRoundRect(bounds, dp(20), dp(20), borderPaint);
+            canvas.restoreToCount(save);
+
+            if (running && animated && hasWindowFocus() && getVisibility() == VISIBLE) {
+                postInvalidateOnAnimation();
+            }
+        }
+
+        private void stepPhysics(float dt, float d) {
+            float drag = (float) Math.pow(0.24, dt);
+            float gravity = 92f * d;
+            for (int i = 0; i < MAX_PARTICLES; i++) {
+                if (age[i] <= 0f || age[i] >= life[i]) continue;
+                age[i] += dt;
+                vx[i] *= drag;
+                vy[i] = vy[i] * drag + gravity * dt;
+                px[i] += vx[i] * dt;
+                py[i] += vy[i] * dt;
+            }
+            for (int i = 0; i < MAX_RINGS; i++) {
+                if (rAge[i] > 0f && rAge[i] < 0.65f) {
+                    rAge[i] += dt;
+                }
+            }
         }
     }
 

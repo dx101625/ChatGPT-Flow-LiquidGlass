@@ -333,9 +333,10 @@ public final class GlassPolicy {
 
     /**
      * Whether a Liquid Glass surface should record underlying screen body content into its lens backdrop.
-     * Keep pure FlowRenderer glass on the composer input so chat messages never bleed behind typed text
-     * (including right after returning from background or when the IME opens), while preserving live
-     * underlying refraction on top-bar buttons, pills, floating menus, and the bottom tab bar.
+     * Keep pure FlowRenderer/Wallpaper glass on the composer input, composer attachment popups, and
+     * popup menu cards so chat messages, the composer bar, and the bottom tab bar never bleed behind
+     * menu items or typed text, while preserving live underlying refraction on top-bar buttons, pills,
+     * and the bottom tab bar.
      */
     public static boolean includeSceneBody(int role, boolean sidebarDrawer, boolean inSettings, boolean compactMenuControl) {
         return includeSceneBody(role, sidebarDrawer, inSettings, compactMenuControl, false);
@@ -344,6 +345,7 @@ public final class GlassPolicy {
     public static boolean includeSceneBody(int role, boolean sidebarDrawer, boolean inSettings,
                                            boolean compactMenuControl, boolean pureFlowTopChrome) {
         return role != INPUT
+                && role != COMPOSER_MENU
                 && !sidebarDrawer
                 && role != SETTINGS_CARD
                 && role != USER_BUBBLE
@@ -497,5 +499,16 @@ public final class GlassPolicy {
         float inset = 6f * density;
         return Math.abs(left - otherLeft) < inset && Math.abs(top - otherTop) < inset
                 && Math.abs(right - otherRight) < inset && Math.abs(bottom - otherBottom) < inset;
+    }
+
+    /**
+     * Restores ChatGPT 1.2026.363's washed-out secondary PopupMenuItem ink (#5D5D5D / #DFDFDF)
+     * back to crisp primary ink (#0D0D0D / #FFFFFF) while leaving destructive red, custom colors,
+     * and the native 0.38x disabled alpha completely untouched.
+     */
+    public static long popupMenuItemColor(long packedColor) {
+        if (packedColor == 0xff5d5d5d00000000L) return 0xff0d0d0d00000000L;
+        if (packedColor == 0xffdfdfdf00000000L) return 0xffffffff00000000L;
+        return packedColor;
     }
 }

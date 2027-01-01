@@ -397,7 +397,8 @@ public final class ComposeSymbols {
             "dgc0 qld0", "dgc0#m qld0#n", "dgc0#o qld0#p", "dgc0#p qld0#q", "dgc0#t qld0#u",
             "egc0 rld0",
             "base_scaffold#b vga#b", "tabbar_pill_elem diy0",
-            "sidebar_sel#g f1c1#g", "sidebar_sel_caller#e vsb#g");
+            "sidebar_sel#g f1c1#g", "sidebar_sel_caller#e vsb#g",
+            "popup_menu_item#f qmt1#f", "popup_menu_alpha#B0 wv81#B0");
 
     final int build;
     final boolean autoDiscovered;

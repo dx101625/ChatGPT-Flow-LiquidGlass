@@ -65,9 +65,19 @@ public final class I18nTest {
                     "Typing demo frames valid for " + lang);
             ok(!I18n.fmt(lang, "diag_ver_exact", "1.2026.356", 2635606L).isEmpty(), "Format diag_ver_exact");
             ok(!I18n.fmt(lang, "diag_hook_iso", 2635606).isEmpty(), "Format diag_hook_iso");
-            ok(!I18n.fmt(lang, "about_ver_line", "2.0.1-1226").isEmpty(), "Format about_ver_line");
+            ok(!I18n.fmt(lang, "about_ver_line", "2.1.5-0101").isEmpty(), "Format about_ver_line");
             ok(!I18n.fmt(lang, "toast_preset_applied", I18n.tr(lang, "preset_apple")).isEmpty(), "Format preset toast");
+            ok(!I18n.fmt(lang, "sandbox_user_msg_new_year", 2027).isEmpty(), "Format sandbox_user_msg_new_year");
+            ok(!I18n.fmt(lang, "egg_tap_more", 2).isEmpty(), "Format egg_tap_more");
+            ok(!I18n.fmt(lang, "egg_title", 2027).isEmpty(), "Format egg_title");
         }
+
+        // New Year week window boundary checks (Jan 1 - Jan 7 inclusive)
+        ok(I18n.isNewYearWindow(1, 1), "Jan 1 inside New Year window");
+        ok(I18n.isNewYearWindow(1, 7), "Jan 7 inside New Year window");
+        ok(!I18n.isNewYearWindow(1, 8), "Jan 8 outside New Year window");
+        ok(!I18n.isNewYearWindow(12, 31), "Dec 31 outside New Year window");
+        ok(!I18n.isNewYearWindow(1, 0), "Invalid day 0 outside New Year window");
 
         System.out.println("PASS: trilingual I18n (" + keys.size() + " keys x 3 locales, placeholders, themes, and demo frames)");
     }
